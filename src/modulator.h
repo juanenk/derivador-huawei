@@ -17,4 +17,7 @@ void begin(const uint8_t pins[NUM_CH], bool activeHigh);
 void setDuty(int ch, float duty);   // 0..1
 float getDuty(int ch);
 void allOff();
+// Bloqueo: mientras esté activo los SSR quedan apagados, aunque se llame a setDuty()
+void setInhibit(bool on);
+bool inhibited();
 }

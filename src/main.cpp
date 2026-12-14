@@ -6,6 +6,7 @@
 #include <ESPmDNS.h>
 #include <ArduinoOTA.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <esp_task_wdt.h>
@@ -26,7 +27,23 @@ static const uint8_t RELAY_PINS[NUM_RELAYS] = {PIN_RELAY1, PIN_RELAY2};
 static bool relayActiveHigh = true;
 
 static void writeRelay(int i, bool on) {
+  if (modulator::inhibited()) on = false;
   digitalWrite(RELAY_PINS[i], (on == relayActiveHigh) ? HIGH : LOW);
+}
+
+// ---------------------------------------------------------------- bloqueo de salidas
+// Durante una actualización de firmware (ArduinoOTA o /update) todo queda apagado.
+// loop() activa el bloqueo; solo lo quita la tarea de control, cuando ya ha pasado un
+// ciclo completo con todo apagado. Así el controlador se entera de que los relés se
+// han abierto y respeta su tiempo mínimo de paro.
+static bool updating = false;   // protegido por gLock
+
+static void blockOutputs() {
+  Lock l;
+  updating = true;
+  if (modulator::inhibited()) return;
+  modulator::setInhibit(true);
+  for (int i = 0; i < NUM_RELAYS; i++) writeRelay(i, false);
 }
 
 // ---------------------------------------------------------------- tarea de control
@@ -71,6 +88,7 @@ static void controlTask(void*) {
     }
 
     // Órdenes manuales desde la web/MQTT
+    bool blocked;
     {
       Lock l;
       if (gManual.pending) {
@@ -78,7 +96,9 @@ static void controlTask(void*) {
         else ctrl.setManual(gManual.ch, gManual.duty, gManual.seconds * 1000UL, millis());
         gManual.pending = false;
       }
-      ctrl.enabled = gCfg.controlEnabled;
+      blocked = modulator::inhibited();
+      if (blocked) ctrl.cancelManual();
+      ctrl.enabled = gCfg.controlEnabled && !blocked;
     }
 
     // Lectura del inversor
@@ -111,6 +131,10 @@ static void controlTask(void*) {
     ControlOutput out = ctrl.update(m, millis());
     for (int k = 0; k < NUM_CH; k++) modulator::setDuty(k, out.duty[k]);
     for (int i = 0; i < NUM_RELAYS; i++) writeRelay(i, out.relay[i]);
+    if (blocked) {
+      Lock l;
+      if (!updating) modulator::setInhibit(false);  // actualización fallida: volver a regular
+    }
 
     // Energía derivada (estimada con la potencia nominal configurada)
     uint32_t now = millis();
@@ -235,7 +259,9 @@ void setup() {
 
   ArduinoOTA.setHostname(gCfg.hostname);
   if (gCfg.adminPass[0]) ArduinoOTA.setPassword(gCfg.adminPass);
-  ArduinoOTA.onStart([]() { modulator::allOff(); for (int i = 0; i < NUM_RELAYS; i++) writeRelay(i, false); });
+  ArduinoOTA.onStart(blockOutputs);
+  // Update avisa antes de escribir el primer bloque, también en las subidas por /update
+  Update.onProgress([](size_t, size_t) { blockOutputs(); });
   ArduinoOTA.begin();
 
   webBegin();
@@ -252,13 +278,19 @@ void loop() {
   wifiLoop();
   ArduinoOTA.handle();
   webLoop();
+  // Las dos vías de actualización bloquean loop() hasta terminar y, si van bien, reinician.
+  // Si se llega aquí, no hay ninguna en curso.
+  {
+    Lock l;
+    updating = false;
+  }
   mqttLoop();
 
   // Botón BOOT 10 s => borrar configuración
   if (digitalRead(PIN_BUTTON) == LOW) {
     if (btnSince == 0) btnSince = millis();
     if (millis() - btnSince > 10000) {
-      modulator::allOff();
+      blockOutputs();
       configErase();
       Serial.println("Configuracion borrada. Reiniciando...");
       delay(500);

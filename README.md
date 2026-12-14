@@ -238,6 +238,7 @@ test/
   sim_controller.cpp   Simulación de un día contra inversor con antivertido
   test_huawei.cpp      Prueba del lector Modbus contra mock_huawei.py
   test_config.cpp      Configuración ida y vuelta
+  test_modulator.cpp   Modulación y bloqueo de salidas
   run_tests.ps1        Ejecuta todas las pruebas en Windows
   mock_huawei.py       Inversor Huawei simulado (pymodbus)
 ```
@@ -268,5 +269,6 @@ g++ -std=c++17 -Istubs -I../src test_huawei.cpp ../src/huawei.cpp -o th && ./th
 - Sin datos del inversor durante 15 s, todo se apaga.
 - Watchdog: si la tarea de control se cuelga 30 s, el ESP32 se reinicia.
 - La sonda de temperatura, si está activada y falla, también provoca el corte.
+- Durante una actualización de firmware (por WiFi o desde `/update`), todo queda apagado.
 - El modo manual dura como máximo 10 minutos.
 - **Nada de esto sustituye al termostato mecánico ni al de seguridad del depósito.**

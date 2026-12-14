@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <esp_timer.h>
 #include <driver/gpio.h>
+#include <freertos/FreeRTOS.h>
 
 namespace modulator {
 
@@ -11,16 +12,19 @@ static bool activeHigh_ = true;
 static volatile uint16_t dutyQ_[NUM_CH] = {0, 0, 0};  // 0..1000
 static uint16_t acc_[NUM_CH] = {0, 0, 0};
 static esp_timer_handle_t timer_ = nullptr;
+static volatile bool inhibit_ = false;
+static portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;  // tick() corre en otra tarea
 
 static inline void writePin(int k, bool on) {
   gpio_set_level((gpio_num_t)pins_[k], (on == activeHigh_) ? 1 : 0);
 }
 
 static void tick(void*) {
+  portENTER_CRITICAL(&mux_);
   for (int k = 0; k < NUM_CH; k++) {
     uint16_t d = dutyQ_[k];
     bool on;
-    if (d == 0) { on = false; acc_[k] = 0; }
+    if (d == 0 || inhibit_) { on = false; acc_[k] = 0; }
     else if (d >= 1000) { on = true; }
     else {
       acc_[k] += d;
@@ -28,6 +32,7 @@ static void tick(void*) {
     }
     writePin(k, on);
   }
+  portEXIT_CRITICAL(&mux_);
 }
 
 void begin(const uint8_t pins[NUM_CH], bool activeHigh) {
@@ -59,5 +64,14 @@ float getDuty(int ch) { return (ch >= 0 && ch < NUM_CH) ? dutyQ_[ch] / 1000.0f :
 void allOff() {
   for (int k = 0; k < NUM_CH; k++) { dutyQ_[k] = 0; writePin(k, false); }
 }
+
+void setInhibit(bool on) {
+  portENTER_CRITICAL(&mux_);
+  inhibit_ = on;
+  if (on) for (int k = 0; k < NUM_CH; k++) { dutyQ_[k] = 0; writePin(k, false); }
+  portEXIT_CRITICAL(&mux_);
+}
+
+bool inhibited() { return inhibit_; }
 
 }  // namespace modulator
