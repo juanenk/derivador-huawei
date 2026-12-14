@@ -238,7 +238,17 @@ test/
   sim_controller.cpp   Simulación de un día contra inversor con antivertido
   test_huawei.cpp      Prueba del lector Modbus contra mock_huawei.py
   test_config.cpp      Configuración ida y vuelta
+  run_tests.ps1        Ejecuta todas las pruebas en Windows
   mock_huawei.py       Inversor Huawei simulado (pymodbus)
+```
+
+Compilar y probar en Windows (PowerShell, con Python 3.12 instalado):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m platformio run
+powershell -ExecutionPolicy Bypass -File test\run_tests.ps1
 ```
 
 Pruebas en PC (Linux/macOS):

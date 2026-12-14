@@ -1,0 +1,4 @@
+# Herramientas para compilar y probar en PC
+platformio==6.2.0
+pymodbus==3.16.3   # mock_huawei.py usa una API que desaparece en la 4.0
+ziglang==0.17.1    # compilador de C++ para las pruebas en Windows
