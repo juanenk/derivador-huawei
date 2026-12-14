@@ -1,0 +1,182 @@
+// web.cpp - Interfaz web y API JSON
+#include <WebServer.h>
+#include <HTTPUpdateServer.h>
+#include <WiFi.h>
+#include "app.h"
+#include "web_page.h"
+
+static WebServer server(80);
+static HTTPUpdateServer updater;
+static bool rebootPending = false;
+static uint32_t rebootAt = 0;
+
+void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o) {
+  o["fw"] = FW_VERSION;
+  o["uptime"] = millis() / 1000;
+  o["ip"] = WiFi.localIP().toString();
+  o["rssi"] = WiFi.RSSI();
+  o["state"] = ctrlStateName(s.out.state);
+  o["enabled"] = c.controlEnabled;
+  o["dataOk"] = s.hw.ok;
+  o["error"] = s.hw.lastError;
+  o["okCount"] = s.hw.okCount;
+  o["errCount"] = s.hw.errCount;
+  o["pvInputW"] = s.hw.pvInputW;
+  o["inverterW"] = s.hw.activeW;
+  o["inverterMaxW"] = s.hw.pMaxW;
+  o["meterRawW"] = s.hw.meterW;
+  o["gridImportW"] = s.gridImportW;
+  if (s.hw.phasesOk) {
+    JsonArray ph = o["phaseImportW"].to<JsonArray>();
+    float sg = c.invertGridSign ? 1.0f : -1.0f;
+    for (int k = 0; k < 3; k++) ph.add(sg * s.hw.phaseW[k]);
+  }
+  o["demandW"] = s.out.demandW;
+  o["capacityW"] = s.capacityW;
+  o["divertedW"] = s.divertedW;
+  JsonArray d = o["duty"].to<JsonArray>();
+  for (int k = 0; k < NUM_CH; k++) d.add(roundf(s.out.duty[k] * 1000) / 10.0f);
+  JsonArray r = o["relay"].to<JsonArray>();
+  for (int i = 0; i < NUM_RELAYS; i++) r.add(s.out.relay[i]);
+  if (!isnan(s.tempC)) o["tempC"] = s.tempC;
+  o["overTemp"] = s.overTemp;
+  o["signWarning"] = s.signWarning;
+  o["probeFailures"] = s.probeFailures;
+  o["kWhToday"] = roundf(s.kWhToday * 100) / 100.0f;
+  o["kWhTotal"] = roundf(s.kWhTotal * 10) / 10.0f;
+}
+
+static bool auth() {
+  const char* pass;
+  {
+    Lock l;
+    pass = gCfg.adminPass;
+    if (!pass[0]) return true;
+  }
+  if (server.authenticate("admin", pass)) return true;
+  server.requestAuthentication();
+  return false;
+}
+
+static void sendJson(JsonDocument& doc, int code = 200) {
+  String s;
+  serializeJson(doc, s);
+  server.send(code, "application/json", s);
+}
+
+static void sendErr(int code, const char* msg) {
+  JsonDocument d;
+  d["error"] = msg;
+  sendJson(d, code);
+}
+
+static bool parseBody(JsonDocument& doc) {
+  if (!server.hasArg("plain")) { sendErr(400, "Falta el cuerpo JSON"); return false; }
+  if (deserializeJson(doc, server.arg("plain"))) { sendErr(400, "JSON no valido"); return false; }
+  return true;
+}
+
+static void handleStatus() {
+  JsonDocument doc;
+  {
+    Lock l;
+    statusToJson(gStatus, gCfg, doc.to<JsonObject>());
+  }
+  sendJson(doc);
+}
+
+static void handleGetConfig() {
+  if (!auth()) return;
+  JsonDocument doc;
+  {
+    Lock l;
+    configToJson(gCfg, doc.to<JsonObject>(), false);
+  }
+  sendJson(doc);
+}
+
+static void handlePostConfig() {
+  if (!auth()) return;
+  JsonDocument doc;
+  if (!parseBody(doc)) return;
+  bool needReboot;
+  bool saved;
+  {
+    Lock l;
+    AppConfig before = gCfg;
+    configFromJson(gCfg, doc.as<JsonObjectConst>());
+    needReboot = strcmp(before.wifiSsid, gCfg.wifiSsid) || strcmp(before.wifiPass, gCfg.wifiPass) ||
+                 strcmp(before.hostname, gCfg.hostname) || before.ssrActiveHigh != gCfg.ssrActiveHigh;
+    saved = configSave(gCfg);
+    gCfgVersion++;
+  }
+  JsonDocument r;
+  r["saved"] = saved;
+  r["reboot"] = needReboot;
+  sendJson(r);
+  if (needReboot) { rebootPending = true; rebootAt = millis() + 1500; }
+}
+
+static void handleManual() {
+  if (!auth()) return;
+  JsonDocument doc;
+  if (!parseBody(doc)) return;
+  {
+    Lock l;
+    gManual.cancel = doc["cancel"] | false;
+    gManual.ch = doc["ch"] | 0;
+    gManual.duty = doc["duty"] | 0.0f;
+    uint32_t sec = doc["seconds"] | 60;
+    gManual.seconds = sec > 600 ? 600 : sec;  // máximo 10 minutos
+    gManual.pending = true;
+  }
+  JsonDocument r;
+  r["ok"] = true;
+  sendJson(r);
+}
+
+static void handleEnable() {
+  if (!auth()) return;
+  JsonDocument doc;
+  if (!parseBody(doc)) return;
+  {
+    Lock l;
+    gCfg.controlEnabled = doc["enabled"] | gCfg.controlEnabled;
+    configSave(gCfg);
+    gCfgVersion++;
+  }
+  JsonDocument r;
+  r["ok"] = true;
+  sendJson(r);
+}
+
+static void handleReboot() {
+  if (!auth()) return;
+  JsonDocument r;
+  r["ok"] = true;
+  sendJson(r);
+  rebootPending = true;
+  rebootAt = millis() + 1000;
+}
+
+void webBegin() {
+  server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", INDEX_HTML); });
+  server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/config", HTTP_GET, handleGetConfig);
+  server.on("/api/config", HTTP_POST, handlePostConfig);
+  server.on("/api/manual", HTTP_POST, handleManual);
+  server.on("/api/enable", HTTP_POST, handleEnable);
+  server.on("/api/reboot", HTTP_POST, handleReboot);
+  server.onNotFound([]() { server.send(404, "text/plain", "No encontrado"); });
+  {
+    Lock l;
+    if (gCfg.adminPass[0]) updater.setup(&server, "/update", "admin", gCfg.adminPass);
+    else updater.setup(&server, "/update");
+  }
+  server.begin();
+}
+
+void webLoop() {
+  server.handleClient();
+  if (rebootPending && (int32_t)(millis() - rebootAt) >= 0) ESP.restart();
+}

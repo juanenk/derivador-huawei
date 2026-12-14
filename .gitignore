@@ -1,0 +1,12 @@
+.pio/
+.venv/
+.vscode/
+# Binarios de las pruebas en PC
+*.exe
+*.o
+test/sim
+test/th
+test/tc
+__pycache__/
+# Paquete original (idéntico al primer commit)
+derivador-huawei.zip

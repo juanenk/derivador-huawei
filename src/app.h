@@ -1,0 +1,49 @@
+// app.h - Estado compartido entre la tarea de control y la web/MQTT
+#pragma once
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include "config.h"
+#include "huawei.h"
+
+struct AppStatus {
+  HuaweiData hw;
+  ControlOutput out;
+  float gridImportW = 0;
+  float divertedW = 0;          // potencia estimada que están consumiendo las salidas
+  float tempC = NAN;
+  bool overTemp = false;
+  bool signWarning = false;     // posible signo del contador invertido
+  double kWhToday = 0;
+  double kWhTotal = 0;
+  uint8_t probeFailures = 0;
+  float capacityW = 0;
+};
+
+struct ManualCmd {
+  bool pending = false;
+  bool cancel = false;
+  int ch = 0;
+  float duty = 0;
+  uint32_t seconds = 0;
+};
+
+extern AppConfig gCfg;          // protegido por gLock
+extern AppStatus gStatus;       // protegido por gLock
+extern ManualCmd gManual;       // protegido por gLock
+extern volatile uint32_t gCfgVersion;
+extern SemaphoreHandle_t gLock;
+
+struct Lock {
+  Lock() { xSemaphoreTake(gLock, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(gLock); }
+};
+
+void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o);
+
+// web.cpp
+void webBegin();
+void webLoop();
+// mqtt.cpp
+void mqttLoop();
+void mqttPublishStatus();
