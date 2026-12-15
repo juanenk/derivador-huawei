@@ -115,7 +115,9 @@ page_head('Panel', csrf_token()); ?>
     <div class="card"><div class="k">Fases (+ compra / − vierte)</div><table class="kv" id="phases"></table>
       <div class="k" style="margin-top:10px">Salidas</div><table class="kv" id="outs"></table></div>
     <div class="card"><div class="k">Equipo</div><table class="kv">
-      <tr><td>WiFi</td><td id="wifi">-</td></tr><tr><td>Firmware</td><td id="fw">-</td></tr>
+      <tr><td>WiFi</td><td id="wifi">-</td></tr>
+      <tr><td>En casa</td><td><a id="local" class="btn sec small hide" target="_blank" rel="noopener noreferrer">Abrir KoerSolar</a><span id="localno" class="mut">-</span></td></tr>
+      <tr><td>Firmware</td><td id="fw">-</td></tr>
       <tr><td>Encendido desde</td><td id="up">-</td></tr><tr><td>Temperatura</td><td id="temp">-</td></tr></table></div>
   </div>
   <div class="card"><div class="k">Últimos sucesos</div><table class="kv" id="events"></table></div>
