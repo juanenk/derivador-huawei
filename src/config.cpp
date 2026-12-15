@@ -61,6 +61,8 @@ void configToJson(const AppConfig& c, JsonObject o, bool includeSecrets) {
   k["dataTimeoutMs"] = c.ctrl.dataTimeoutMs;
   k["distribution"] = c.ctrl.distribution;
   k["phaseImportLimitW"] = c.ctrl.phaseImportLimitW;
+  k["exportLimitW"] = c.ctrl.exportLimitW;
+  k["exportTargetW"] = c.ctrl.exportTargetW;
 
   JsonArray a = o["ch"].to<JsonArray>();
   for (int i = 0; i < NUM_CH; i++) {
@@ -121,6 +123,8 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
     setNum(c.ctrl.dataTimeoutMs, k["dataTimeoutMs"]);
     setNum(c.ctrl.distribution, k["distribution"]);
     setNum(c.ctrl.phaseImportLimitW, k["phaseImportLimitW"]);
+    setNum(c.ctrl.exportLimitW, k["exportLimitW"]);
+    setNum(c.ctrl.exportTargetW, k["exportTargetW"]);
   }
   JsonArrayConst a = o["ch"];
   for (size_t i = 0; i < a.size() && i < NUM_CH; i++) {
@@ -144,6 +148,9 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
   if (c.ctrl.downGain < 0.2f) c.ctrl.downGain = 0.2f;
   if (c.ctrl.downGain > 1.5f) c.ctrl.downGain = 1.5f;
   if (c.ctrl.distribution > 1) c.ctrl.distribution = 0;
+  if (c.ctrl.exportLimitW < 0) c.ctrl.exportLimitW = 0;
+  if (c.ctrl.exportTargetW < 0) c.ctrl.exportTargetW = 0;
+  if (c.ctrl.exportTargetW > c.ctrl.exportLimitW) c.ctrl.exportTargetW = c.ctrl.exportLimitW / 2;
   for (int i = 0; i < NUM_CH; i++) {
     if (c.ch[i].maxDuty < 0) c.ch[i].maxDuty = 0;
     if (c.ch[i].maxDuty > 1) c.ch[i].maxDuty = 1;

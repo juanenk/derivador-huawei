@@ -200,6 +200,14 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
 - **Consigna de importación (40 W) y banda (80 W).** Si el antivertido de tu instalación
   deja siempre una pequeña importación de seguridad (por ejemplo, 100 W), sube la consigna
   un poco por encima de ese valor. Si no, el derivador nunca verá "hueco".
+- **Antivertido que deja exportar un poco.** Algunos antivertidos se configuran para permitir
+  una pequeña exportación (por ejemplo 200 W) y así no comprar a la red con las fluctuaciones.
+  En ese caso pon ese valor en *Exportación que permite el antivertido* y una *Exportación
+  objetivo* menor (por defecto la mitad). Entonces el derivador no sondea: ver exportación ya
+  indica que sobra energía. En simulación casi no provoca importación (0–1,4 % frente a
+  0,3–3,4 % sondeando) y aprovecha más con nubes, a cambio de regalar a la red unos 100 W
+  mientras regula. Antes, confirma con tu instalador que esa exportación es admisible en tu
+  modalidad de autoconsumo.
 - **Intervalo de lectura (3 s).** No bajes de 2 s: el antivertido tarda un par de segundos
   en reaccionar y no conviene saturar el dongle.
 - **Reparto secuencial (1)**: llena primero la salida 1, luego la 2 y luego la 3. Es útil si
@@ -234,6 +242,8 @@ src/
   web.cpp, web_page.h   Interfaz web
   mqtt.cpp        MQTT + Home Assistant
   main.cpp        Arranque, WiFi, tarea de control, seguridad
+tools/
+  scan_smartlogger.py  Explora (solo lectura) qué equipos y registros responde el SmartLogger o el dongle
 test/
   sim_controller.cpp   Simulación de un día contra inversor con antivertido
   test_huawei.cpp      Prueba del lector Modbus contra mock_huawei.py

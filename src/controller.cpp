@@ -100,7 +100,9 @@ ControlOutput Controller::update(const Measurement& m, uint32_t now) {
   if (hold > p.holdMaxMs) hold = p.holdMaxMs;
 
   CtrlState st;
-  if (imp > p.targetImportW + p.bandW) {
+  if (p.exportLimitW > 0) {
+    st = followExport(imp, now);
+  } else if (imp > p.targetImportW + p.bandW) {
     // Importando: quitar carga rápido
     float before = demand_;
     demand_ -= p.downGain * (imp - p.targetImportW);
@@ -144,6 +146,41 @@ ControlOutput Controller::update(const Measurement& m, uint32_t now) {
   o.demandW = demand_;
   o.state = st;
   return o;
+}
+
+// Antivertido con exportación permitida: seguir una exportación pequeña, sin sondeos.
+CtrlState Controller::followExport(float imp, uint32_t now) {
+  const float exp = -imp;
+  const float target = clampf(p.exportTargetW, 0, p.exportLimitW);
+  const float err = exp - target;          // >0 sobra, <0 falta
+  const float half = p.bandW / 2;
+  if (err > half) {
+    float step;
+    if (exp >= target + 0.5f * (p.exportLimitW - target)) {
+      // Exportación cerca del límite: el inversor está recortando y el excedente real
+      // puede ser mucho mayor de lo que se ve. Rampa acelerada como al sondear.
+      step = p.rampUpW * (1 + upStreak_);
+      if (step > p.rampMaxW) step = p.rampMaxW;
+      if (upStreak_ < 100) upStreak_++;
+    } else {
+      step = err;                          // el excedente se ve entero: subir lo justo
+      upStreak_ = 0;
+    }
+    demand_ += step;
+    lastUpMs_ = now;
+    downSeen_ = false;
+    failures_ = 0;
+    return CtrlState::Rising;
+  }
+  upStreak_ = 0;
+  if (err < -half) {
+    float before = demand_;
+    demand_ -= p.downGain * (-err);
+    if (demand_ < 0) demand_ = 0;
+    if (before > 0) lastDownMs_ = now;
+    return CtrlState::Falling;
+  }
+  return CtrlState::Stable;
 }
 
 void Controller::updateRelays(const Measurement& m, uint32_t now, ControlOutput& o) {

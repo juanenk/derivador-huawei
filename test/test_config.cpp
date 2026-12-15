@@ -15,6 +15,9 @@ int main() {
   JsonDocument p; deserializeJson(p, "{\"ctrl\":{\"downGain\":9},\"pollMs\":100,\"ch\":[{\"maxDuty\":3}]}");
   configFromJson(b, p.as<JsonObjectConst>());
   CHECK(b.ctrl.downGain == 1.5f && b.pollMs == 1000 && b.ch[0].maxDuty == 1 && b.ctrl.dataTimeoutMs >= 3000);
+  JsonDocument q; deserializeJson(q, "{\"ctrl\":{\"exportLimitW\":200,\"exportTargetW\":500}}");
+  configFromJson(b, q.as<JsonObjectConst>());
+  CHECK(b.ctrl.exportLimitW == 200 && b.ctrl.exportTargetW == 100);   // objetivo por encima del límite => la mitad
   printf(fails ? "RESULTADO: %d fallos\n" : "RESULTADO: OK\n", fails);
   return fails;
 }

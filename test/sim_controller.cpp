@@ -13,9 +13,10 @@ struct Scenario {
   bool dropData;     // cortar comunicaciones un rato
   bool bigLoadSteps; // consumos de la nave que entran y salen
   float sigma = 1.0f; // escala de nubes
+  float houseW = 1500; // consumo base de la nave
 };
 
-struct Result { double avail, diverted, extraImport, export_, relayKWh; int relaySwitches; bool safeOnDataLoss; };
+struct Result { double avail, baseExport, diverted, extraImport, export_, relayKWh; int relaySwitches; bool safeOnDataLoss; };
 
 static float pvAvailable(double tHours, std::mt19937& rng, bool clouds, float& cloudFactor) {
   // Curva de día despejado de diciembre/junio aprox: 19,1 kWp, pico ~15 kW AC
@@ -28,12 +29,15 @@ static float pvAvailable(double tHours, std::mt19937& rng, bool clouds, float& c
   return clear * cloudFactor;
 }
 
-static Result run(const Scenario& sc, bool verbose) {
+// exportLimitW: exportación que permite el antivertido (0 = sin excedentes)
+static Result run(const Scenario& sc, float exportLimitW, bool verbose) {
   std::mt19937 rng(42);
   std::normal_distribution<float> noise(0, 12);
   Controller c;
   for (int k = 0; k < NUM_CH; k++) { c.ch[k].enabled = true; c.ch[k].ratedW = 2000; c.ch[k].maxDuty = 1; }
   c.p.inverterMaxW = 20000;
+  c.p.exportLimitW = exportLimitW;
+  c.p.exportTargetW = exportLimitW / 2;
   if (sc.relay) {
     c.rl[0].enabled = true; c.rl[0].loadW = 1800;
     c.rl[0].onDelayMs = 60000; c.rl[0].offDelayMs = 30000; c.rl[0].minOnMs = 300000; c.rl[0].minOffMs = 300000;
@@ -55,7 +59,7 @@ static Result run(const Scenario& sc, bool verbose) {
     double h = t / 3600;
     float avail = std::fmin(pvAvailable(h, rng, sc.clouds, cloud), 20000.0f);
     // Consumo de la nave
-    float house = 1500;
+    float house = sc.houseW;
     if (sc.bigLoadSteps) {
       if (h > 10 && h < 10.5) house += 3500;
       if (h > 12.2 && h < 12.25) house += 6000;
@@ -65,14 +69,16 @@ static Result run(const Scenario& sc, bool verbose) {
     for (int k = 0; k < NUM_CH; k++) ours += out.duty[k] * c.ch[k].ratedW;
     float relayW = out.relay[0] ? c.rl[0].loadW : 0;
     float load = house + ours + relayW;
-    // Antivertido: el inversor intenta producir min(disponible, consumo); responde con retraso
-    double target = std::fmin((double)avail, (double)load);
+    // Antivertido: el inversor intenta producir min(disponible, consumo + exportación permitida)
+    double target = std::fmin((double)avail, (double)load + exportLimitW);
     P += (target - P) * (dt / tau);
     if (P > avail) P = avail;        // si baja el sol, la producción cae al instante
     double grid = load - P;          // >0 importación
     double gridNoDevice = std::fmax(0.0, (double)house - avail);
+    double exportNoDevice = std::fmin(std::fmax(0.0, (double)avail - house), (double)exportLimitW);
 
-    r.avail += std::fmax(0.0, std::fmin((double)avail - house, 6000.0 + (sc.relay ? c.rl[0].loadW : 0.0))) * dt / 3600000.0;
+    r.avail += std::fmax(0.0, std::fmin((double)avail - house - exportNoDevice, 6000.0 + (sc.relay ? c.rl[0].loadW : 0.0))) * dt / 3600000.0;
+    r.baseExport += exportNoDevice * dt / 3600000.0;
     r.diverted += ours * dt / 3600000.0;
     r.relayKWh += relayW * dt / 3600000.0;
     r.extraImport += std::fmax(0.0, std::fmax(0.0, grid) - gridNoDevice) * dt / 3600000.0;
@@ -108,17 +114,22 @@ int main(int argc, char**) {
       {"Nubes (cambio cada ~90 s)", true, false, false, true},
       {"Despejado + carga todo/nada 1,8 kW", false, true, false, true},
       {"Corte de comunicaciones 12:00-12:06", false, false, true, false},
+      {"Nave 5 kW + variables, nubes", true, false, false, true, 1.0f, 5000},
   };
   int fails = 0;
+  for (float limit : {0.0f, 200.0f}) {
+  printf(limit > 0 ? "\n== Antivertido que deja exportar %.0f W (el derivador mantiene %.0f W)\n"
+                   : "== Antivertido a 0 W (el derivador sondea)\n", limit, limit / 2);
   for (auto& sc : scs) {
-    Result r = run(sc, verbose);
+    Result r = run(sc, limit, verbose);
     double pct = r.avail > 0 ? 100.0 * (r.diverted + r.relayKWh) / r.avail : 0;
     double impPct = (r.diverted + r.relayKWh) > 0 ? 100.0 * r.extraImport / (r.diverted + r.relayKWh) : 0;
-    printf("%-38s margen=%6.1f kWh  aprovechado=%6.1f kWh (%5.1f%%)  import.extra=%5.2f kWh (%4.1f%%)  export=%5.2f kWh  rele=%4.1f kWh/%d conm.  %s\n",
-           sc.name, r.avail, r.diverted + r.relayKWh, pct, r.extraImport, impPct, r.export_, r.relayKWh,
+    printf("%-38s margen=%6.1f kWh  aprovechado=%6.1f kWh (%5.1f%%)  import.extra=%5.2f kWh (%4.1f%%)  export=%5.2f kWh (sin derivador %5.2f)  rele=%4.1f kWh/%d conm.  %s\n",
+           sc.name, r.avail, r.diverted + r.relayKWh, pct, r.extraImport, impPct, r.export_, r.baseExport, r.relayKWh,
            r.relaySwitches, r.safeOnDataLoss ? "" : "FALLO-SEGURIDAD");
     if (!r.safeOnDataLoss) fails++;
-    if (impPct > 5.0 || r.export_ > 0.05) { printf("  -> FALLO: demasiada importacion/exportacion\n"); fails++; }
+    if (impPct > 5.0 || r.export_ > r.baseExport + 0.05) { printf("  -> FALLO: demasiada importacion/exportacion\n"); fails++; }
+  }
   }
   printf(fails ? "RESULTADO: %d fallos\n" : "RESULTADO: OK\n", fails);
   return fails;

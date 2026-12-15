@@ -6,6 +6,10 @@
 //   la red no tenga que aportar nada, y se QUITA en cuanto aparece importación.
 //   Al añadir carga, el antivertido deja de recortar y el inversor produce más.
 //
+// Si el antivertido deja exportar un poco (por ejemplo 200 W), basta con ver exportación
+// para saber que sobra: con exportLimitW > 0 el control persigue una exportación pequeña
+// (exportTargetW) sin necesidad de sondear.
+//
 // Convención de signos en este fichero: gridImportW > 0 => estamos comprando a la red.
 #pragma once
 #include <stdint.h>
@@ -27,6 +31,8 @@ struct ControlParams {
   uint32_t dataTimeoutMs = 15000;// sin datos válidos durante este tiempo => todo apagado
   uint8_t distribution = 0;      // 0 = equilibrado entre fases, 1 = secuencial (prioridad 1,2,3)
   float phaseImportLimitW = 0;   // 0 = desactivado. Importación máxima tolerada por fase
+  float exportLimitW = 0;        // exportación que permite el antivertido (0 = sin excedentes: sondeo)
+  float exportTargetW = 100;     // con exportLimitW > 0: exportación que se intenta mantener
 };
 
 struct ChannelParams {
@@ -87,6 +93,7 @@ class Controller {
 
  private:
   void distribute(ControlOutput& o, const Measurement& m);
+  CtrlState followExport(float imp, uint32_t now);
   void allOff(ControlOutput& o, CtrlState s, uint32_t now);
   void updateRelays(const Measurement& m, uint32_t nowMs, ControlOutput& o);
 

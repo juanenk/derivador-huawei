@@ -10,3 +10,4 @@ test/tc
 __pycache__/
 # Paquete original (idéntico al primer commit)
 derivador-huawei.zip
+tools/scan_*.txt
