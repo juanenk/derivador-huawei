@@ -244,6 +244,9 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
 - **WiFi**: si se cae, reintenta cada 30 s; a los 5 min abre además su red de configuración
   (con QR en pantalla) y la cierra al volver la WiFi; tras 1 h sin WiFi se reinicia. Sin WiFi
   no hay datos, así que las salidas se apagan a los 15 s.
+- **IP fija en otra red**: si el router configurado no responde (por ejemplo, al llevarlo a
+  otro sitio), pasa solo a IP automática hasta el siguiente reinicio, sin borrar la IP fija
+  guardada, y la pantalla muestra la nueva dirección. Al volver a casa recupera la IP fija.
 
 ---
 

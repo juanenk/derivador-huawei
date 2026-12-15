@@ -85,7 +85,7 @@ async function tick(){try{const s=await (await fetch('/api/status')).json();en=s
  $('temp').textContent=s.tempC!=null?s.tempC.toFixed(1)+' °C'+(s.overTemp?' (corte)':''):'-';
  $('ph').textContent=s.phaseImportW?s.phaseImportW.map(x=>Math.round(x)).join(' / ')+' W':'-';
  $('cnt').textContent=s.okCount+' / '+s.errCount;$('pmax').textContent=s.inverterMaxW?s.inverterMaxW+' W':'-';
- $('wifi').textContent=s.ip+' ('+s.rssi+' dBm)';$('fw').textContent=s.fw;$('signw').style.display=s.signWarning?'block':'none';
+ $('wifi').textContent=s.ip+' ('+s.rssi+' dBm, IP '+(s.ipMode||'')+')';$('fw').textContent=s.fw;$('signw').style.display=s.signWarning?'block':'none';
 }catch(e){$('state').textContent='SIN CONEXIÓN';}}
 setInterval(tick,2000);tick();
 $('tog').onclick=()=>post('/api/enable',{enabled:!en}).then(tick);

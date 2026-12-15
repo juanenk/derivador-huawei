@@ -10,6 +10,7 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <esp_task_wdt.h>
+#include <lwip/sockets.h>
 #include <time.h>
 #include "app.h"
 #include "modulator.h"
@@ -200,6 +201,9 @@ static void controlTask(void*) {
 // red de configuración (sin dejar de reintentar) y la cierra cuando vuelve la WiFi y nadie
 // está conectado a ella. Tras 1 h sin WiFi se reinicia, por si el fallo es suyo.
 // Sin WiFi no hay datos y la regulación apaga las salidas sola (corte por falta de datos).
+// Con IP fija, tras conectar se comprueba que el router (puerta de enlace) responde. Si no
+// responde en 3 intentos (otra red, otras direcciones), se pasa a IP automática hasta el
+// próximo reinicio, sin tocar la configuración guardada: al volver a casa vuelve la IP fija.
 static const uint32_t WIFI_RETRY_MS = 30000;
 static const uint32_t WIFI_AP_AFTER_MS = 5UL * 60UL * 1000UL;
 static const uint32_t WIFI_REBOOT_AFTER_MS = 60UL * 60UL * 1000UL;
@@ -207,6 +211,45 @@ static const char* AP_PASS = "koersolar";
 static char apName[24];
 static bool apActive = false;
 static uint32_t wifiLostSince = 0, wifiLastTry = 0;
+static bool staticFailed = false;   // la IP fija no sirve en esta red: usar automática
+static bool staticOk = false;       // IP fija comprobada en esta conexión
+static uint8_t staticChecks = 0;
+static uint32_t staticLastCheck = 0;
+const char* gIpMode = "automatica"; // para /api/status
+
+static bool staticConfigured() { return gCfg.staticIp[0] && gCfg.gateway[0]; }
+
+// true si la puerta de enlace contesta (acepta o rechaza la conexión) en algún puerto típico.
+// Si no está en la red, no contesta a ARP y la conexión caduca.
+static bool gatewayReachable(IPAddress gw) {
+  const uint16_t ports[] = {80, 53, 443};
+  for (uint16_t port : ports) {
+    int s = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) return true;  // no se puede comprobar: no cambiar nada
+    lwip_fcntl(s, F_SETFL, lwip_fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = (uint32_t)gw;
+    bool ok = false;
+    if (lwip_connect(s, (sockaddr*)&a, sizeof a) == 0) ok = true;
+    else if (errno == EINPROGRESS) {
+      fd_set w;
+      FD_ZERO(&w);
+      FD_SET(s, &w);
+      timeval tv = {1, 500000};
+      if (lwip_select(s + 1, nullptr, &w, nullptr, &tv) > 0) {
+        int err = 0;
+        socklen_t l = sizeof err;
+        lwip_getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &l);
+        ok = err == 0 || err == ECONNREFUSED;
+      }
+    } else ok = errno == ECONNREFUSED;
+    lwip_close(s);
+    if (ok) return true;
+  }
+  return false;
+}
 
 static void startAP() {
   if (apActive) return;
@@ -226,10 +269,16 @@ static void stopAP() {
 
 static void wifiConnect() {
   IPAddress ip, gw, mask, dns;
-  if (gCfg.staticIp[0] && ip.fromString(gCfg.staticIp) && gw.fromString(gCfg.gateway)) {
+  staticOk = false;
+  staticChecks = 0;
+  if (!staticFailed && staticConfigured() && ip.fromString(gCfg.staticIp) && gw.fromString(gCfg.gateway)) {
     if (!mask.fromString(gCfg.netmask)) mask = IPAddress(255, 255, 255, 0);
     if (!dns.fromString(gCfg.dns)) dns = gw;
     WiFi.config(ip, gw, mask, dns);
+    gIpMode = "fija";
+  } else {
+    WiFi.config(IPAddress((uint32_t)0), IPAddress((uint32_t)0), IPAddress((uint32_t)0));  // DHCP
+    gIpMode = staticFailed ? "automatica (la IP fija no sirve en esta red)" : "automatica";
   }
   WiFi.begin(gCfg.wifiSsid, gCfg.wifiPass);
   wifiLastTry = millis();
@@ -263,8 +312,32 @@ static void wifiLoop() {
     }
     wifiLostSince = 0;
     if (apActive && WiFi.softAPgetStationNum() == 0) stopAP();
+    // Comprobar la IP fija (una vez por conexión; hasta 3 intentos separados 10 s)
+    if (staticConfigured() && !staticFailed && !staticOk && now - staticLastCheck > 10000) {
+      staticLastCheck = now;
+      IPAddress gw;
+      gw.fromString(gCfg.gateway);
+#ifdef TEST_GW
+      gw.fromString(TEST_GW);   // solo para probar la vuelta a IP automática
+#endif
+      if (gatewayReachable(gw)) {
+        staticOk = true;
+      } else if (++staticChecks >= 3) {
+        staticFailed = true;
+        Serial.printf("La puerta de enlace %s no responde: paso a IP automatica\n", gCfg.gateway);
+        WiFi.disconnect();
+        wifiConnect();
+        uint32_t t = millis();
+        while (WiFi.status() != WL_CONNECTED && millis() - t < 15000) delay(200);
+        String ip = WiFi.localIP().toString();
+        Serial.printf("IP automatica: %s\n", ip.c_str());
+        display::message("IP fija no valida", ("Ahora: " + ip).c_str(), millis(), 15000);
+      }
+    }
     return;
   }
+  staticOk = false;
+  staticChecks = 0;
   if (!gCfg.wifiSsid[0]) return;   // sin configurar: solo la red propia
   if (wifiLostSince == 0) { wifiLostSince = now; Serial.println("WiFi perdido"); }
   uint32_t lost = now - wifiLostSince;

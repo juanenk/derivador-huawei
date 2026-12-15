@@ -2,6 +2,7 @@
 #include <WebServer.h>
 #include <HTTPUpdateServer.h>
 #include <WiFi.h>
+extern const char* gIpMode;
 #include "display.h"
 #include "app.h"
 #include "web_page.h"
@@ -16,6 +17,7 @@ void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o) {
   o["uptime"] = millis() / 1000;
   o["ip"] = WiFi.localIP().toString();
   o["rssi"] = WiFi.RSSI();
+  o["ipMode"] = gIpMode;
   o["state"] = ctrlStateName(s.out.state);
   o["enabled"] = c.controlEnabled;
   o["dataOk"] = s.hw.ok;
