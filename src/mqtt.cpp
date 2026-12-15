@@ -1,9 +1,9 @@
 // mqtt.cpp - Publicación opcional por MQTT con autodescubrimiento de Home Assistant
 //
-// Temas (con tema base "derivador"):
-//   derivador/state          JSON de estado (mismo contenido que /api/status)
-//   derivador/availability   online / offline
-//   derivador/set/enabled    ON / OFF  -> activa o desactiva el control automático
+// Temas (con tema base "koersolar"):
+//   koersolar/state          JSON de estado (mismo contenido que /api/status)
+//   koersolar/availability   online / offline
+//   koersolar/set/enabled    ON / OFF  -> activa o desactiva el control automático
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include "app.h"
@@ -27,7 +27,7 @@ static void onMessage(char* topic, byte* payload, unsigned int len) {
 }
 
 static void sendDiscovery() {
-  String dev = String("{\"ids\":[\"") + base + "\"],\"name\":\"Derivador solar\",\"mf\":\"DIY\",\"sw\":\"" FW_VERSION "\"}";
+  String dev = String("{\"ids\":[\"") + base + "\"],\"name\":\"" PRODUCT_NAME "\",\"mf\":\"DIY\",\"sw\":\"" FW_VERSION "\"}";
   struct S { const char* id; const char* name; const char* tpl; const char* unit; const char* dc; };
   const S sensors[] = {
       {"grid", "Red importacion", "{{ value_json.gridImportW }}", "W", "power"},
@@ -50,7 +50,7 @@ static void sendDiscovery() {
     mqtt.publish(topic.c_str(), p.c_str(), true);
   }
   String topic = String("homeassistant/switch/") + base + "_enabled/config";
-  String p = String("{\"name\":\"Derivador activo\",\"uniq_id\":\"") + base + "_enabled\",\"stat_t\":\"" + base +
+  String p = String("{\"name\":\"" PRODUCT_NAME " activo\",\"uniq_id\":\"") + base + "_enabled\",\"stat_t\":\"" + base +
              "/state\",\"val_tpl\":\"{{ 'ON' if value_json.enabled else 'OFF' }}\",\"cmd_t\":\"" + base +
              "/set/enabled\",\"avty_t\":\"" + base + "/availability\",\"dev\":" + dev + "}";
   mqtt.publish(topic.c_str(), p.c_str(), true);
@@ -68,7 +68,7 @@ void mqttLoop() {
     strlcpy(host, gCfg.mqttHost, sizeof(host));
     strlcpy(user, gCfg.mqttUser, sizeof(user));
     strlcpy(pass, gCfg.mqttPass, sizeof(pass));
-    strlcpy(base, gCfg.mqttTopic[0] ? gCfg.mqttTopic : "derivador", sizeof(base));
+    strlcpy(base, gCfg.mqttTopic[0] ? gCfg.mqttTopic : "koersolar", sizeof(base));
     port = gCfg.mqttPort;
   }
   if (!enabled || WiFi.status() != WL_CONNECTED) {
@@ -83,7 +83,7 @@ void mqttLoop() {
     mqtt.setCallback(onMessage);
     char avail[64], cid[40];
     snprintf(avail, sizeof(avail), "%s/availability", base);
-    snprintf(cid, sizeof(cid), "derivador-%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
+    snprintf(cid, sizeof(cid), "koersolar-%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
     bool ok = user[0] ? mqtt.connect(cid, user, pass, avail, 0, true, "offline")
                       : mqtt.connect(cid, avail, 0, true, "offline");
     if (!ok) return;

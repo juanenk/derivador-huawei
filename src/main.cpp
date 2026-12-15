@@ -1,4 +1,4 @@
-// Derivador de excedentes para Huawei SUN2000 en instalaciones SIN EXCEDENTES (antivertido)
+// KoerSolar: derivador de excedentes para Huawei SUN2000 con antivertido
 // ESP32 + 3 SSR (uno por fase) + 2 relés opcionales.
 // Inspirado en FreeDS (https://github.com/pablozg/freeds); código propio.
 #include <Arduino.h>
@@ -13,6 +13,8 @@
 #include <time.h>
 #include "app.h"
 #include "modulator.h"
+#include "button.h"
+#include "display.h"
 
 AppConfig gCfg;
 AppStatus gStatus;
@@ -194,48 +196,151 @@ static void controlTask(void*) {
 }
 
 // ---------------------------------------------------------------- WiFi
+// Con WiFi configurada: si se cae, reintenta cada 30 s. A los 5 min abre además su propia
+// red de configuración (sin dejar de reintentar) y la cierra cuando vuelve la WiFi y nadie
+// está conectado a ella. Tras 1 h sin WiFi se reinicia, por si el fallo es suyo.
+// Sin WiFi no hay datos y la regulación apaga las salidas sola (corte por falta de datos).
+static const uint32_t WIFI_RETRY_MS = 30000;
+static const uint32_t WIFI_AP_AFTER_MS = 5UL * 60UL * 1000UL;
+static const uint32_t WIFI_REBOOT_AFTER_MS = 60UL * 60UL * 1000UL;
+static const char* AP_PASS = "koersolar";
+static char apName[24];
 static bool apActive = false;
-static uint32_t wifiLostSince = 0;
+static uint32_t wifiLostSince = 0, wifiLastTry = 0;
 
 static void startAP() {
   if (apActive) return;
-  char name[32];
-  snprintf(name, sizeof(name), "Derivador-%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
   WiFi.mode(gCfg.wifiSsid[0] ? WIFI_AP_STA : WIFI_AP);
-  WiFi.softAP(name, "derivador");
+  WiFi.softAP(apName, AP_PASS);
   apActive = true;
-  Serial.printf("Punto de acceso %s (clave: derivador) en http://192.168.4.1\n", name);
+  Serial.printf("Red de configuracion %s (clave: %s) en http://192.168.4.1\n", apName, AP_PASS);
+}
+
+static void stopAP() {
+  if (!apActive) return;
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  apActive = false;
+  Serial.println("Red de configuracion cerrada");
+}
+
+static void wifiConnect() {
+  IPAddress ip, gw, mask, dns;
+  if (gCfg.staticIp[0] && ip.fromString(gCfg.staticIp) && gw.fromString(gCfg.gateway)) {
+    if (!mask.fromString(gCfg.netmask)) mask = IPAddress(255, 255, 255, 0);
+    if (!dns.fromString(gCfg.dns)) dns = gw;
+    WiFi.config(ip, gw, mask, dns);
+  }
+  WiFi.begin(gCfg.wifiSsid, gCfg.wifiPass);
+  wifiLastTry = millis();
 }
 
 static void wifiBegin() {
+  snprintf(apName, sizeof(apName), PRODUCT_NAME "-%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
   WiFi.persistent(false);
   WiFi.setHostname(gCfg.hostname);
   if (gCfg.wifiSsid[0]) {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
-    WiFi.begin(gCfg.wifiSsid, gCfg.wifiPass);
+    wifiConnect();
     uint32_t t = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t < 20000) delay(200);
   }
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("WiFi conectado: %s\n", WiFi.localIP().toString().c_str());
   } else {
+    if (gCfg.wifiSsid[0]) wifiLostSince = millis();
     startAP();
   }
 }
 
 static void wifiLoop() {
+  uint32_t now = millis();
   if (WiFi.status() == WL_CONNECTED) {
-    wifiLostSince = 0;
-    if (apActive && millis() > 120000) {  // con WiFi bueno, apagar el AP pasados 2 min
-      WiFi.softAPdisconnect(true);
-      WiFi.mode(WIFI_STA);
-      apActive = false;
+    if (wifiLostSince) {
+      Serial.printf("WiFi recuperado: %s\n", WiFi.localIP().toString().c_str());
+      display::message("WiFi conectada", WiFi.localIP().toString().c_str(), now, 4000);
     }
-  } else if (gCfg.wifiSsid[0]) {
-    if (wifiLostSince == 0) wifiLostSince = millis();
-    if (millis() - wifiLostSince > 300000) startAP();  // 5 min sin WiFi => AP de rescate
+    wifiLostSince = 0;
+    if (apActive && WiFi.softAPgetStationNum() == 0) stopAP();
+    return;
   }
+  if (!gCfg.wifiSsid[0]) return;   // sin configurar: solo la red propia
+  if (wifiLostSince == 0) { wifiLostSince = now; Serial.println("WiFi perdido"); }
+  uint32_t lost = now - wifiLostSince;
+  if (now - wifiLastTry > WIFI_RETRY_MS && (!apActive || WiFi.softAPgetStationNum() == 0)) {
+    Serial.println("Reintentando WiFi...");
+    WiFi.disconnect();
+    wifiConnect();
+  }
+  if (lost > WIFI_AP_AFTER_MS) startAP();
+  if (lost > WIFI_REBOOT_AFTER_MS && WiFi.softAPgetStationNum() == 0) {
+    Serial.println("1 h sin WiFi: reinicio");
+    blockOutputs();
+    delay(200);
+    ESP.restart();
+  }
+}
+
+static uint32_t wifiLostMs() { return wifiLostSince ? millis() - wifiLostSince : 0; }
+
+// ---------------------------------------------------------------- botón y pantalla
+static ButtonFsm button;
+static void displayLoop(uint32_t now);
+
+static void setControlEnabled(bool on) {
+  Lock l;
+  gCfg.controlEnabled = on;
+  configSave(gCfg);
+  gCfgVersion++;
+}
+
+static void buttonLoop(uint32_t now) {
+  switch (button.update(digitalRead(PIN_BUTTON) == LOW, now)) {
+    case ButtonFsm::Short:
+      display::nextPage(now);
+      break;
+    case ButtonFsm::Long: {
+      bool on;
+      { Lock l; on = !gCfg.controlEnabled; }
+      setControlEnabled(on);
+      Serial.printf("Boton: control %s\n", on ? "activado" : "desactivado");
+      display::message("Control automatico", on ? "ACTIVADO" : "DESACTIVADO", now, 3000);
+      break;
+    }
+    case ButtonFsm::Reset:
+      blockOutputs();
+      display::message("Borrando", "configuracion...", now, 5000);
+      displayLoop(now + 300);
+      configErase();
+      Serial.println("Configuracion borrada. Reiniciando...");
+      delay(800);
+      ESP.restart();
+      break;
+    default:
+      break;
+  }
+}
+
+static void displayLoop(uint32_t now) {
+  static display::View v;
+  {
+    Lock l;
+    v.st = gStatus;
+    v.enabled = gCfg.controlEnabled;
+    for (int k = 0; k < NUM_CH; k++) v.ratedW[k] = gCfg.ch[k].enabled ? gCfg.ch[k].ratedW : 0;
+    v.tempEnabled = gCfg.tempEnabled;
+    strlcpy(v.host, gCfg.hostname, sizeof(v.host));
+  }
+  v.wifiOk = WiFi.status() == WL_CONNECTED;
+  v.rssi = v.wifiOk ? WiFi.RSSI() : 0;
+  strlcpy(v.ip, v.wifiOk ? WiFi.localIP().toString().c_str() : "", sizeof(v.ip));
+  v.ap = apActive;
+  strlcpy(v.apName, apName, sizeof(v.apName));
+  v.apPass = AP_PASS;
+  v.wifiLostMs = wifiLostMs();
+  v.buttonHeldMs = button.heldMs(now);
+  display::loop(v, now);
 }
 
 // ---------------------------------------------------------------- arranque
@@ -251,10 +356,13 @@ void setup() {
   pinMode(PIN_BUTTON, INPUT_PULLUP);
 
   Serial.begin(115200);
-  Serial.printf("\nDerivador Huawei v%s\n", FW_VERSION);
+  Serial.printf("\n%s v%s\n", PRODUCT_NAME, FW_VERSION);
   if (!hadConfig) Serial.println("Sin configuracion guardada: valores por defecto");
 
+  display::begin();
+  display::splash(gCfg.wifiSsid[0] ? "Conectando WiFi..." : "Sin configurar");
   wifiBegin();
+  display::splash(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "Red de configuracion");
   configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "es.pool.ntp.org", "pool.ntp.org");
   if (MDNS.begin(gCfg.hostname)) MDNS.addService("http", "tcp", 80);
 
@@ -272,7 +380,6 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t btnSince = 0;
   static uint32_t lastBlink = 0;
   static bool led = false;
 
@@ -287,17 +394,9 @@ void loop() {
   }
   mqttLoop();
 
-  // Botón BOOT 10 s => borrar configuración
-  if (digitalRead(PIN_BUTTON) == LOW) {
-    if (btnSince == 0) btnSince = millis();
-    if (millis() - btnSince > 10000) {
-      blockOutputs();
-      configErase();
-      Serial.println("Configuracion borrada. Reiniciando...");
-      delay(500);
-      ESP.restart();
-    }
-  } else btnSince = 0;
+  uint32_t now = millis();
+  buttonLoop(now);
+  displayLoop(now);
 
   // LED: rápido = sin datos; lento = OK; fijo = derivando
   bool okData, diverting;

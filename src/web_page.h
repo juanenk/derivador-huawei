@@ -4,12 +4,15 @@
 
 static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Derivador solar</title>
+<title>KoerSolar</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%231d2320'/%3E%3Cg stroke='%23f5b82e' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M32 6v7M32 51v7M6 32h7M51 32h7M13.6 13.6l5 5M45.4 45.4l5 5M13.6 50.4l5-5M45.4 18.6l5-5'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='14' fill='%23f5b82e'/%3E%3Cpath d='M35 21l-9 13h6l-3 10 9-13h-6z' fill='%231d2320'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#1d2320">
 <style>
 :root{--bg:#f4f5f2;--card:#fff;--ink:#1d2320;--mut:#6b736e;--acc:#2f7d4f;--warn:#b5651d;--bad:#b23a3a;--line:#e1e4df}
 *{box-sizing:border-box}body{margin:0;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 header{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:var(--ink);color:#fff}
-header h1{font-size:17px;margin:0;font-weight:600}nav button{background:none;border:0;color:#cfd6d1;font:inherit;margin-left:14px;cursor:pointer}
+header h1{font-size:18px;margin:0;font-weight:700;display:flex;align-items:center;gap:10px;letter-spacing:.01em}header h1 svg{width:30px;height:30px}header h1 b{color:#f5b82e}header h1 small{font-weight:400;color:#9aa39d;font-size:12px}
+#oled{image-rendering:pixelated;width:256px;max-width:100%;background:#000;border-radius:6px;border:6px solid #111}nav button{background:none;border:0;color:#cfd6d1;font:inherit;margin-left:14px;cursor:pointer}
 nav button.on{color:#fff;border-bottom:2px solid #8fd1a8}
 main{max-width:980px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
@@ -29,7 +32,7 @@ input,select{font:inherit;padding:6px 8px;border:1px solid #c9cec8;border-radius
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.hide{display:none}
 table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 </style></head><body>
-<header><h1>Derivador solar &middot; Huawei SUN2000</h1>
+<header><h1><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#1d2320"/><g stroke="#f5b82e" stroke-width="4" stroke-linecap="round"><path d="M32 6v7M32 51v7M6 32h7M51 32h7M13.6 13.6l5 5M45.4 45.4l5 5M13.6 50.4l5-5M45.4 18.6l5-5"/></g><circle cx="32" cy="32" r="14" fill="#f5b82e"/><path d="M35 21l-9 13h6l-3 10 9-13h-6z" fill="#1d2320"/></svg><span>Koer<b>Solar</b> <small>derivador de excedentes</small></span></h1>
 <nav><button data-t="st" class="on">Estado</button><button data-t="cf">Configuración</button><button data-t="mn">Pruebas</button></nav></header>
 <main>
 <section id="st">
@@ -48,6 +51,7 @@ table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px sol
   <div class="card"><div class="k">Energía aprovechada</div><table>
    <tr><td>Hoy</td><td id="eday">-</td></tr><tr><td>Total</td><td id="etot">-</td></tr>
    <tr><td>Temperatura</td><td id="temp">-</td></tr><tr><td>Fases (importación)</td><td id="ph">-</td></tr></table></div>
+  <div class="card"><div class="k">Pantalla</div><canvas id="oled" width="128" height="64"></canvas></div>
   <div class="card"><div class="k">Comunicación</div><table>
    <tr><td>Lecturas OK / error</td><td id="cnt">-</td></tr><tr><td>Pmax inversor</td><td id="pmax">-</td></tr>
    <tr><td>WiFi</td><td id="wifi">-</td></tr><tr><td>Firmware</td><td id="fw">-</td></tr></table></div>
@@ -87,10 +91,15 @@ setInterval(tick,2000);tick();
 $('tog').onclick=()=>post('/api/enable',{enabled:!en}).then(tick);
 $('mgo').onclick=()=>post('/api/manual',{ch:+$('mch').value,duty:$('mduty').value/100,seconds:+$('msec').value});
 $('mstop').onclick=()=>post('/api/manual',{cancel:true});
-$('rb').onclick=()=>{if(confirm('¿Reiniciar el derivador?'))post('/api/reboot',{})};
+async function oled(){try{const r=await fetch('/api/screen');if(!r.ok)return;const b=new Uint8Array(await r.arrayBuffer());
+ const cv=$('oled'),cx=cv.getContext('2d'),im=cx.createImageData(128,64);
+ for(let i=0;i<128*64;i++){const on=b[11+(i>>3)]&(0x80>>(i&7)),p=i*4;im.data[p]=on?120:0;im.data[p+1]=on?200:0;im.data[p+2]=on?255:0;im.data[p+3]=255;}
+ cx.putImageData(im,0,0);}catch(e){}}
+setInterval(()=>{if(!$('st').classList.contains('hide'))oled()},1000);oled();
+$('rb').onclick=()=>{if(confirm('¿Reiniciar KoerSolar?'))post('/api/reboot',{})};
 // ---- Configuración
 const F=[
-['Red WiFi',[['wifiSsid','Nombre de la red (SSID)','t'],['wifiPass','Contraseña WiFi','p'],['hostname','Nombre del equipo (hostname.local)','t'],['adminPass','Contraseña de la web (usuario admin; vacío = sin clave)','p']]],
+['Red WiFi',[['wifiSsid','Nombre de la red (SSID)','t'],['wifiPass','Contraseña WiFi','p'],['hostname','Nombre del equipo (hostname.local)','t'],['staticIp','IP fija<small>Vacío = automática. Si la pones, rellena también la puerta de enlace</small>','t'],['gateway','Puerta de enlace (router)','t'],['netmask','Máscara de red','t'],['dns','DNS<small>Vacío = la puerta de enlace</small>','t'],['adminPass','Contraseña de la web (usuario admin; vacío = sin clave)','p']]],
 ['Inversor Huawei (Modbus TCP)',[['source','Origen de datos (0 = SDongle o inversor, 1 = SmartLogger)','n'],['inverterIp','IP del SDongle, inversor o SmartLogger','t'],['inverterPort','Puerto','n'],['unitId','Unit ID del inversor<small>SDongle: 1; WiFi interno del inversor: 0; SmartLogger: dirección RS485 del inversor</small>','n'],['meterUnitId','Unit ID del contador<small>Solo SmartLogger: dirección RS485 del contador</small>','n'],['pollMs','Intervalo de lectura (ms)','n'],['gapMs','Pausa entre peticiones (ms)','n'],['invertGridSign','Invertir signo del contador','b'],['readPhases','Leer potencia por fase','b']]],
 ['Regulación',[['controlEnabled','Control automático activo','b'],['ctrl.exportLimitW','Exportación que permite el antivertido (W)<small>0 = sin excedentes (el derivador sondea). Si el antivertido deja exportar, pon aquí su límite</small>','n'],['ctrl.exportTargetW','Exportación objetivo (W)<small>Solo si la anterior es mayor que 0. Menor que el límite, por ejemplo la mitad</small>','n'],['ctrl.targetImportW','Consigna de importación (W)<small>Solo sin excedentes: se añade carga mientras la red aporte menos que esto</small>','n'],['ctrl.bandW','Banda muerta (W)','n'],['ctrl.rampUpW','Escalón de subida inicial (W)','n'],['ctrl.rampMaxW','Escalón de subida máximo (W)','n'],['ctrl.downGain','Ganancia de bajada (0,2–1,5)','n'],['ctrl.holdBaseMs','Espera tras bajar (ms)','n'],['ctrl.holdMaxMs','Espera máxima (ms)','n'],['ctrl.minPvW','FV mínima para funcionar (W)','n'],['ctrl.inverterMaxW','Potencia máx. inversor (W)','n'],['ctrl.inverterHeadroomPct','Margen inversor saturado (%)','n'],['ctrl.dataTimeoutMs','Corte por falta de datos (ms)','n'],['ctrl.distribution','Reparto (0 = equilibrado, 1 = secuencial)','n'],['ctrl.phaseImportLimitW','Límite de importación por fase (W, 0 = off)','n']]],
 ['Salidas SSR',[['ssrActiveHigh','SSR activo a nivel alto (requiere reinicio)','b'],['ch.0.enabled','SSR 1 (L1) activo','b'],['ch.0.ratedW','SSR 1 potencia resistencia (W)','n'],['ch.0.maxDuty','SSR 1 modulación máx. (0–1)','n'],['ch.1.enabled','SSR 2 (L2) activo','b'],['ch.1.ratedW','SSR 2 potencia resistencia (W)','n'],['ch.1.maxDuty','SSR 2 modulación máx. (0–1)','n'],['ch.2.enabled','SSR 3 (L3) activo','b'],['ch.2.ratedW','SSR 3 potencia resistencia (W)','n'],['ch.2.maxDuty','SSR 3 modulación máx. (0–1)','n']]],

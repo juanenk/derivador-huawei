@@ -1,4 +1,4 @@
-# Derivador solar para Huawei SUN2000 sin excedentes
+# KoerSolar: derivador de excedentes para Huawei SUN2000
 
 Dispositivo basado en ESP32 que aprovecha la producción que el antivertido de un
 Huawei SUN2000 trifásico está **recortando**, y la manda a resistencias (agua
@@ -63,7 +63,7 @@ calentados se compran unos 30–40 Wh.
 
 | Cant. | Componente | Notas |
 |---|---|---|
-| 1 | ESP32 DevKit V1 (ESP32-WROOM-32) | Cualquiera con GPIO 25/26/27/32/33 |
+| 1 | Heltec WiFi Kit 32 (o MakerHawk, con pantalla OLED 0,96") | También vale una ESP32 DevKit V1 sin pantalla |
 | 1 | Fuente 5 V carril DIN (Mean Well HDR-15-5 o similar) | Alimenta ESP32, SSR y relés |
 | 1 | ULN2003A (o placa con ULN2003) | Excita los SSR y relés desde 5 V |
 | 3 | **SSR de paso por cero** AC 25 A, control 3–32 V CC | De marca y con disipador. Recomendado: Carlo Gavazzi RGS1A23D25KKE (carril DIN, disipador integrado) o Crydom D2425 + disipador ≤1,5 K/W. **Evita clones Fotek baratos** |
@@ -92,7 +92,7 @@ ESP32 GPIO33 ──► ULN2003 IN5   OUT5 ──► Relé 2 (bobina a +5 V)
                  ULN2003 GND ── GND común (ESP32 + fuente 5 V)
                  ULN2003 COM ── +5 V (diodos de libre circulación para las bobinas)
 
-ESP32 GPIO4 ──── DQ DS18B20 ── 4,7 kΩ a 3V3      (opcional)
+ESP32 GPIO13 ─── DQ DS18B20 ── 4,7 kΩ a 3V3      (opcional; el GPIO4 es de la pantalla)
 ESP32 5V/VIN ─── +5 V fuente     ESP32 GND ── GND
 ```
 
@@ -167,11 +167,12 @@ Antes de comprar nada, confirma qué variante tienes (pegatina lateral del inver
 
 1. **Compilar y grabar** (con [PlatformIO](https://platformio.org/), extensión de VS Code):
    abre la carpeta del proyecto y pulsa *Upload*, o ejecuta `pio run -t upload`.
-2. Sin WiFi configurado, el ESP32 crea la red **Derivador-XXXX** (clave `derivador`).
-   Conéctate y abre http://192.168.4.1 → *Configuración* → pon tu WiFi y una contraseña
-   de administración → *Guardar* (se reinicia).
-3. Entra en http://derivador.local (o la IP que le dé el router). En *Configuración*,
+2. Sin WiFi configurado, crea la red **KoerSolar-XXXX** (clave `koersolar`) y la pantalla
+   muestra un **código QR**: escanéalo con el móvil para unirte. Abre http://192.168.4.1 →
+   *Configuración* → pon tu WiFi y una contraseña de administración → *Guardar* (se reinicia).
+3. Entra en la IP que muestra la pantalla. En *Configuración*,
    **desactiva el control automático**, rellena los datos del inversor y guarda.
+   Si usas el SmartLogger, pon una **IP fija** (el SmartLogger solo atiende a IPs concretas).
 4. **De noche o con poco sol**, comprueba en *Estado* que "Red" marca **importación positiva**
    (por ejemplo, +1,2 kW). Si sale negativa, aparecerá un aviso: activa *Invertir signo del contador*.
 5. Con las resistencias conectadas (y agua en el depósito), ve a *Pruebas*:
@@ -229,12 +230,20 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
 ## 6. Integración
 
 - **API JSON**: `GET /api/status`, `GET/POST /api/config`, `POST /api/manual`,
-  `POST /api/enable`, `POST /api/reboot`.
-- **MQTT** (opcional): publica el estado en `derivador/state` y acepta `ON`/`OFF` en
-  `derivador/set/enabled`. Incluye autodescubrimiento para Home Assistant.
+  `POST /api/enable`, `POST /api/reboot`, `GET /api/screen`.
+- **MQTT** (opcional): publica el estado en `koersolar/state` y acepta `ON`/`OFF` en
+  `koersolar/set/enabled`. Incluye autodescubrimiento para Home Assistant.
 - **Actualizaciones**: por WiFi desde PlatformIO (`espota`, ver `platformio.ini`) o
-  subiendo el `.bin` en `http://derivador.local/update`.
-- **Reset de fábrica**: mantén pulsado el botón BOOT 10 s.
+  subiendo el `.bin` en `http://<IP>/update`.
+- **Botón PRG**: pulsación corta = siguiente página de la pantalla (o encenderla);
+  mantener 3 s y soltar = activar o desactivar el control automático;
+  mantener 10 s = borrar la configuración. La pantalla muestra la cuenta atrás.
+- **Pantalla**: estado con icono, señal WiFi y enlace con el inversor; red, FV y potencia
+  derivada; IP, energía de hoy; salidas por fase. Se apaga a los 5 min (las OLED se marcan)
+  y se enciende sola si hay un aviso. La página web muestra una copia en directo (`GET /api/screen`).
+- **WiFi**: si se cae, reintenta cada 30 s; a los 5 min abre además su red de configuración
+  (con QR en pantalla) y la cierra al volver la WiFi; tras 1 h sin WiFi se reinicia. Sin WiFi
+  no hay datos, así que las salidas se apagan a los 15 s.
 
 ---
 
@@ -250,6 +259,8 @@ src/
   config.*        Configuración persistente (NVS) y pines
   web.cpp, web_page.h   Interfaz web
   mqtt.cpp        MQTT + Home Assistant
+  display.*       Pantalla OLED: páginas, iconos, QR de la red de configuración
+  button.h        Pulsaciones del botón PRG (probado en PC)
   main.cpp        Arranque, WiFi, tarea de control, seguridad
 tools/
   scan_smartlogger.py  Explora (solo lectura) qué equipos y registros responde el SmartLogger o el dongle
@@ -258,6 +269,7 @@ test/
   test_huawei.cpp      Prueba del lector Modbus contra mock_huawei.py
   test_config.cpp      Configuración ida y vuelta
   test_modulator.cpp   Modulación y bloqueo de salidas
+  test_button.cpp      Pulsación corta, larga y reset
   leer_real.cpp        Lee un SDongle o SmartLogger real con el código del firmware
   run_tests.ps1        Ejecuta todas las pruebas en Windows
   mock_huawei.py       Inversor Huawei simulado (pymodbus)

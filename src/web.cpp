@@ -2,6 +2,7 @@
 #include <WebServer.h>
 #include <HTTPUpdateServer.h>
 #include <WiFi.h>
+#include "display.h"
 #include "app.h"
 #include "web_page.h"
 
@@ -106,7 +107,9 @@ static void handlePostConfig() {
     AppConfig before = gCfg;
     configFromJson(gCfg, doc.as<JsonObjectConst>());
     needReboot = strcmp(before.wifiSsid, gCfg.wifiSsid) || strcmp(before.wifiPass, gCfg.wifiPass) ||
-                 strcmp(before.hostname, gCfg.hostname) || before.ssrActiveHigh != gCfg.ssrActiveHigh;
+                 strcmp(before.hostname, gCfg.hostname) || before.ssrActiveHigh != gCfg.ssrActiveHigh ||
+                 strcmp(before.staticIp, gCfg.staticIp) || strcmp(before.gateway, gCfg.gateway) ||
+                 strcmp(before.netmask, gCfg.netmask) || strcmp(before.dns, gCfg.dns);
     saved = configSave(gCfg);
     gCfgVersion++;
   }
@@ -150,6 +153,15 @@ static void handleEnable() {
   sendJson(r);
 }
 
+// Copia de la pantalla OLED (128x64, 1 bit por píxel, formato PBM) para la página web
+static void handleScreen() {
+  static uint8_t buf[display::SCREEN_PBM_BYTES];
+  size_t n = display::screenPbm(buf);
+  if (!n) { server.send(404, "text/plain", "Sin pantalla"); return; }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "image/x-portable-bitmap", (const char*)buf, n);
+}
+
 static void handleReboot() {
   if (!auth()) return;
   JsonDocument r;
@@ -167,6 +179,7 @@ void webBegin() {
   server.on("/api/manual", HTTP_POST, handleManual);
   server.on("/api/enable", HTTP_POST, handleEnable);
   server.on("/api/reboot", HTTP_POST, handleReboot);
+  server.on("/api/screen", HTTP_GET, handleScreen);
   server.onNotFound([]() { server.send(404, "text/plain", "No encontrado"); });
   {
     Lock l;

@@ -2,7 +2,7 @@
 #include "config.h"
 #include <Preferences.h>
 
-static const char* NS = "derivador";
+static const char* NS = "derivador";   // no cambiar: es donde está guardada la configuración
 static const char* KEY = "cfg";
 static const char* MASK = "********";
 
@@ -26,6 +26,10 @@ void configToJson(const AppConfig& c, JsonObject o, bool includeSecrets) {
   o["wifiSsid"] = c.wifiSsid;
   o["wifiPass"] = includeSecrets ? c.wifiPass : (c.wifiPass[0] ? MASK : "");
   o["hostname"] = c.hostname;
+  o["staticIp"] = c.staticIp;
+  o["gateway"] = c.gateway;
+  o["netmask"] = c.netmask;
+  o["dns"] = c.dns;
   o["adminPass"] = includeSecrets ? c.adminPass : (c.adminPass[0] ? MASK : "");
   o["inverterIp"] = c.inverterIp;
   o["inverterPort"] = c.inverterPort;
@@ -89,6 +93,10 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
   setStr(c.wifiSsid, sizeof(c.wifiSsid), o["wifiSsid"]);
   setStr(c.wifiPass, sizeof(c.wifiPass), o["wifiPass"], true);
   setStr(c.hostname, sizeof(c.hostname), o["hostname"]);
+  setStr(c.staticIp, sizeof(c.staticIp), o["staticIp"]);
+  setStr(c.gateway, sizeof(c.gateway), o["gateway"]);
+  setStr(c.netmask, sizeof(c.netmask), o["netmask"]);
+  setStr(c.dns, sizeof(c.dns), o["dns"]);
   setStr(c.adminPass, sizeof(c.adminPass), o["adminPass"], true);
   setStr(c.inverterIp, sizeof(c.inverterIp), o["inverterIp"]);
   setNum(c.inverterPort, o["inverterPort"]);
