@@ -80,7 +80,7 @@ async function tick(){try{const s=await (await fetch('/api/status')).json();en=s
  $('err').textContent=s.error||'';$('tog').textContent=en?'Desactivar':'Activar';
  $('grid').innerHTML=W(s.gridImportW);$('pv').innerHTML=W(s.pvInputW);$('inv').innerHTML=W(s.inverterW);$('div').innerHTML=W(s.divertedW);
  $('divb').style.width=(s.capacityW?Math.min(100,100*s.demandW/s.capacityW):0)+'%';
- let h='';s.duty.forEach((d,i)=>h+=`<tr><td>SSR ${i+1} (L${i+1})</td><td>${d.toFixed(1)} %</td></tr>`);s.relay.forEach((r,i)=>{if(s.relayKind&&s.relayKind[i]<0&&!r)return;const why=s.relayWhy&&s.relayWhy[i]?' ('+s.relayWhy[i]+')':'';const hh=s.relayHours?' · '+s.relayHours[i].toFixed(1)+' h hoy':'';const w=s.relayWaitS&&s.relayWaitS[i]&&!r?' · próxima prueba en espera '+Math.round(s.relayWaitS[i]/60)+' min':'';h+=`<tr><td>Relé ${i+1}</td><td>${r?'ON':'off'}${why}${hh}${w}</td></tr>`;});$('outs').innerHTML=h;
+ let h='';s.duty.forEach((d,i)=>h+=`<tr><td>SSR ${i+1} (L${i+1})</td><td>${d.toFixed(1)} %</td></tr>`);s.relay.forEach((r,i)=>{const unused=s.relayKind&&s.relayKind[i]<0&&!r?' (no usado)':'';const why=s.relayWhy&&s.relayWhy[i]?' ('+s.relayWhy[i]+')':'';const hh=s.relayHours?' · '+s.relayHours[i].toFixed(1)+' h hoy':'';const w=s.relayWaitS&&s.relayWaitS[i]&&!r?' · próxima prueba en espera '+Math.round(s.relayWaitS[i]/60)+' min':'';h+=`<tr><td>Relé ${i+1}</td><td>${r?'ON':'off'}${unused}${why}${unused?'':hh}${w}</td></tr>`;});$('outs').innerHTML=h;
  $('eday').textContent=s.kWhToday.toFixed(2)+' kWh';$('etot').textContent=s.kWhTotal.toFixed(1)+' kWh';
  $('temp').textContent=s.tempC!=null?s.tempC.toFixed(1)+' °C'+(s.overTemp?' (corte)':''):'-';
  $('ph').textContent=s.phaseImportW?s.phaseImportW.map(x=>Math.round(x)).join(' / ')+' W':'-';
