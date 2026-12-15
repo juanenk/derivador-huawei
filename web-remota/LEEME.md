@@ -12,6 +12,10 @@ Cada cambio en `web-remota/` que llega a `main` se publica solo en la rama `web`
 repositorio (`.github/workflows/publicar-web.yml`). Hostinger → *Git* descarga esa rama en
 la carpeta del subdominio y se actualiza sola con el webhook de despliegue automático.
 
+Instalación actual: **https://solar.hotelperros.com** (Hostinger, sitio PHP, rama `web` → `public_html`,
+«Implementación automática» activada). DNS en Cloudflare: registro A `solar` → IP del servidor de
+Hostinger, en modo «Solo DNS».
+
 ## Instalación a mano
 
 1. **Crea el subdominio** en el panel del hosting, por ejemplo `solar.hotelperros.com`,
