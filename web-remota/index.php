@@ -156,7 +156,7 @@ page_head('Panel', csrf_token()); ?>
   </div>
   <p><a href="?salir=1">Cerrar sesión</a></p>
 </section>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=<?= filemtime(__DIR__ . '/app.js') ?>"></script>
 <?php page_foot();
 
 // ---------------------------------------------------------------- plantilla
@@ -168,7 +168,7 @@ function page_head(string $title, string $csrf = ''): void { ?>
 <?php if ($csrf) echo '<meta name="csrf" content="' . h($csrf) . '">'; ?>
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#1d2320">
-<link rel="stylesheet" href="app.css?v=1">
+<link rel="stylesheet" href="app.css?v=<?= filemtime(__DIR__ . '/app.css') ?>">
 </head><body>
 <header><h1><img src="icon.svg" alt=""><span>Koer<b>Solar</b> <small>remoto</small></span></h1></header>
 <main>
