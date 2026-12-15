@@ -41,6 +41,11 @@ struct Lock {
 
 void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o);
 
+// main.cpp: activar o desactivar el control (guarda la configuración)
+void appSetControlEnabled(bool on, const char* origin);
+// remote.cpp
+void remoteBegin();
+void remoteStatusJson(JsonObject o);
 // web.cpp
 void webBegin();
 void webLoop();

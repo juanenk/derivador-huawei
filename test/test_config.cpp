@@ -18,6 +18,9 @@ int main() {
   JsonDocument n; deserializeJson(n, "{\"staticIp\":\"192.168.1.191\",\"gateway\":\"192.168.1.1\"}");
   configFromJson(b, n.as<JsonObjectConst>());
   CHECK(!strcmp(b.staticIp, "192.168.1.191") && !strcmp(b.gateway, "192.168.1.1") && !strcmp(b.netmask, "255.255.255.0"));
+  JsonDocument rm; deserializeJson(rm, "{\"remoteEnabled\":true,\"remoteUrl\":\"https://solar.ejemplo.com/api.php\",\"remoteToken\":\"abc123\"}");
+  configFromJson(b, rm.as<JsonObjectConst>());
+  CHECK(b.remoteEnabled && !strcmp(b.remoteUrl, "https://solar.ejemplo.com/api.php") && !strcmp(b.remoteToken, "abc123"));
   JsonDocument s; deserializeJson(s, "{\"source\":1,\"meterUnitId\":11,\"unitId\":1}");
   configFromJson(b, s.as<JsonObjectConst>());
   CHECK(b.source == 1 && b.meterUnitId == 11 && b.unitId == 1);

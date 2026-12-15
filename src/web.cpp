@@ -85,6 +85,7 @@ static void handleStatus() {
     Lock l;
     statusToJson(gStatus, gCfg, doc.to<JsonObject>());
   }
+  remoteStatusJson(doc["remote"].to<JsonObject>());
   sendJson(doc);
 }
 

@@ -361,11 +361,14 @@ static uint32_t wifiLostMs() { return wifiLostSince ? millis() - wifiLostSince :
 static ButtonFsm button;
 static void displayLoop(uint32_t now);
 
-static void setControlEnabled(bool on) {
-  Lock l;
-  gCfg.controlEnabled = on;
-  configSave(gCfg);
-  gCfgVersion++;
+void appSetControlEnabled(bool on, const char* origin) {
+  {
+    Lock l;
+    gCfg.controlEnabled = on;
+    configSave(gCfg);
+    gCfgVersion++;
+  }
+  Serial.printf("Control %s (%s)\n", on ? "activado" : "desactivado", origin);
 }
 
 static void buttonLoop(uint32_t now) {
@@ -376,8 +379,7 @@ static void buttonLoop(uint32_t now) {
     case ButtonFsm::Long: {
       bool on;
       { Lock l; on = !gCfg.controlEnabled; }
-      setControlEnabled(on);
-      Serial.printf("Boton: control %s\n", on ? "activado" : "desactivado");
+      appSetControlEnabled(on, "boton");
       display::message("Control automatico", on ? "ACTIVADO" : "DESACTIVADO", now, 3000);
       break;
     }
@@ -447,6 +449,7 @@ void setup() {
   ArduinoOTA.begin();
 
   webBegin();
+  remoteBegin();
 
   esp_task_wdt_init(30, true);  // si la tarea de control se cuelga 30 s => reinicio (salidas a 0)
   xTaskCreatePinnedToCore(controlTask, "control", 8192, nullptr, 2, nullptr, 1);

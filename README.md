@@ -229,6 +229,10 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
 
 ## 6. Integración
 
+- **Acceso remoto**: KoerSolar puede enviar su estado cada 10 s, por HTTPS, a una web
+  propia en PHP (carpeta `web-remota/`, instrucciones en su `LEEME.md`). Desde ella se ve
+  todo, con historial y gráficas, y se puede activar o desactivar el control. Funciona
+  aunque el router no permita abrir puertos (Starlink).
 - **API JSON**: `GET /api/status`, `GET/POST /api/config`, `POST /api/manual`,
   `POST /api/enable`, `POST /api/reboot`, `GET /api/screen`.
 - **MQTT** (opcional): publica el estado en `koersolar/state` y acepta `ON`/`OFF` en
@@ -264,7 +268,10 @@ src/
   mqtt.cpp        MQTT + Home Assistant
   display.*       Pantalla OLED: páginas, iconos, QR de la red de configuración
   button.h        Pulsaciones del botón PRG (probado en PC)
+  remote.cpp      Envío del estado a la web remota y órdenes desde ella
+  root_certs.h    Autoridades raíz para HTTPS (Let's Encrypt)
   main.cpp        Arranque, WiFi, tarea de control, seguridad
+web-remota/       Web PHP + SQLite para verlo desde fuera (LEEME.md)
 tools/
   scan_smartlogger.py  Explora (solo lectura) qué equipos y registros responde el SmartLogger o el dongle
 test/
@@ -274,6 +281,7 @@ test/
   test_modulator.cpp   Modulación y bloqueo de salidas
   test_button.cpp      Pulsación corta, larga y reset
   leer_real.cpp        Lee un SDongle o SmartLogger real con el código del firmware
+  test_web_remota.py   Prueba de la web remota con un servidor PHP local
   run_tests.ps1        Ejecuta todas las pruebas en Windows
   mock_huawei.py       Inversor Huawei simulado (pymodbus)
 ```

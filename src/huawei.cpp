@@ -110,7 +110,19 @@ bool HuaweiReader::pollSmartLogger(HuaweiData& d) {
   if (!readRegs(meterUnit_, 32278, 2, r, d)) return false;
   int32_t imp = mbtcp::toI32(r);   // >0 = comprando
 
-  d.phasesOk = false;               // el SmartLogger no da la potencia por fase del contador
+  // Potencia por fase del contador (32335/32337/32339, W, >0 = comprando)
+  d.phasesOk = false;
+  if (readPhases_ && phasesSupported_) {
+    uint16_t p[6];
+    if (readRegs(meterUnit_, 32335, 6, p, d)) {
+      for (int k = 0; k < 3; k++) d.phaseW[k] = -mbtcp::toI32(p + 2 * k);
+      d.phasesOk = true;
+    } else if (client_.connected()) {
+      phasesSupported_ = false;     // contador sin esos registros: no volver a pedirlos
+    } else {
+      return false;
+    }
+  }
   d.pvInputW = pv;
   d.activeW = act;
   d.meterW = -imp;                  // al signo de Huawei/37113 (>0 = inyectando)

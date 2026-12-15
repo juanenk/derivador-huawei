@@ -4,7 +4,7 @@
 #include <ArduinoJson.h>
 #include "controller.h"
 
-#define FW_VERSION "1.1.1"
+#define FW_VERSION "1.2.0"
 #define PRODUCT_NAME "KoerSolar"
 
 // ---- Pines (Heltec WiFi Kit 32 / MakerHawk, compatibles con ESP32 DevKit) ----
@@ -51,6 +51,10 @@ struct AppConfig {
   char mqttUser[33] = "";
   char mqttPass[65] = "";
   char mqttTopic[48] = "koersolar";
+  // Web remota (por ejemplo https://solar.tudominio.com/api.php): KoerSolar envía su estado
+  bool remoteEnabled = false;
+  char remoteUrl[96] = "";
+  char remoteToken[48] = "";
   // Salidas
   bool ssrActiveHigh = true;
   bool relayActiveHigh = true;

@@ -37,7 +37,10 @@ SmartLogger: devuelven la excepción 3.
 | 32272 / 32274 / 32276 | I32 | ×0,1 A | Corriente de fase A/B/C | 6,9 A |
 | **32278** | I32 | W | **Potencia activa total, positiva = compra a la red** | 2958 frente a 2,96 kW |
 | 32280 | I32 | var | Potencia reactiva | −930 frente a −0,93 kvar |
-| 32282 | I32 | ×0,01 kWh | Energía activa total | 109027,5 kWh |
+| 32282 | I32 | ×0,01 kWh | Energía activa total (neta: compra − vertido) | 109027,5 kWh |
+| 32335 | I32 | W | Potencia activa fase A (+ = compra) | 92 W frente a 0,092 kW |
+| 32337 | I32 | W | Potencia activa fase B | −403 W frente a −0,398 kW |
+| 32339 | I32 | W | Potencia activa fase C | 395 W frente a 0,350 kW (2026-12-15) |
 | 32285 | I32 | ×0,01 kvarh | Energía reactiva total | 56696,7 kvarh |
 
 Signo: con el inversor dando 0,6 kW, el contador marcaba +5,4 kW; la nave estaba

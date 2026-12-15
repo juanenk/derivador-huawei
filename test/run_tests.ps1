@@ -19,6 +19,8 @@ function Invoke-PcTest($name, $cppArgs) {
 }
 
 $mock = $null
+$phpSrv = $null
+$web = $null
 try {
   Invoke-PcTest 'sim' @('-D_USE_MATH_DEFINES', 'sim_controller.cpp', '../src/controller.cpp')
   Invoke-PcTest 'config' @('-DARDUINOJSON_ENABLE_ARDUINO_STRING=1', '-Istubs', "-I$json", 'test_config.cpp', '../src/config.cpp')
@@ -34,9 +36,24 @@ try {
   }
   if ($ready) { Invoke-PcTest 'huawei' @('-Istubs', 'test_huawei.cpp', '../src/huawei.cpp', '-lws2_32') }
   else { Write-Host 'El inversor simulado no arranca'; $script:fails++ }
+
+  # Web remota (PHP): se instala en una copia limpia y se prueba con un KoerSolar simulado
+  $php = Get-Command php -ErrorAction SilentlyContinue
+  if ($php) {
+    $web = Join-Path ([IO.Path]::GetTempPath()) ('koersolar-web-' + [Guid]::NewGuid().ToString('N'))
+    Copy-Item (Join-Path $PSScriptRoot '..\web-remota') $web -Recurse
+    Remove-Item (Join-Path $web 'data\ajustes.php'), (Join-Path $web 'data\*.sqlite*') -ErrorAction SilentlyContinue
+    $phpSrv = Start-Process $php.Source -ArgumentList '-S', '127.0.0.1:18088', '-t', $web -PassThru -WindowStyle Hidden
+    Start-Sleep -Milliseconds 800
+    $env:PYTHONIOENCODING = 'utf-8'
+    & $py (Join-Path $PSScriptRoot 'test_web_remota.py') 'http://127.0.0.1:18088'
+    if ($LASTEXITCODE -ne 0) { $script:fails++ }
+  } else { Write-Host 'Sin PHP: me salto la prueba de la web remota' }
 } finally {
   # /T: el python de .venv lanza un proceso hijo
   if ($mock) { taskkill /PID $mock.Id /T /F | Out-Null }
+  if ($phpSrv) { taskkill /PID $phpSrv.Id /T /F | Out-Null }
+  if ($web) { Remove-Item $web -Recurse -Force -ErrorAction SilentlyContinue }
   Pop-Location
 }
 if ($script:fails) { Write-Host "PRUEBAS: $($script:fails) con fallos"; exit 1 }

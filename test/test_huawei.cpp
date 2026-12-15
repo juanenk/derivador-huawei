@@ -47,8 +47,10 @@ int main() {
   r4.configure("127.0.0.1", 15020, 3, 10, true, HuaweiSource::SmartLogger, 11);
   bool p4 = r4.poll(d4);
   printf("smartlogger: ok=%d pv=%d act=%d meter=%d err='%s'\n", p4, d4.pvInputW, d4.activeW, d4.meterW, d4.lastError);
-  CHECK(p4 && d4.pvInputW == 12345 && d4.activeW == 11800 && d4.meterW == -250 && !d4.phasesOk);
-  CHECK(HuaweiReader::toMeasurement(d4, false).gridImportW == 250);   // mismo resultado que con SDongle
+  CHECK(p4 && d4.pvInputW == 12345 && d4.activeW == 11800 && d4.meterW == -250 && d4.phasesOk);
+  CHECK(d4.phaseW[0] == -500 && d4.phaseW[1] == 150 && d4.phaseW[2] == 100);
+  Measurement m4 = HuaweiReader::toMeasurement(d4, false);
+  CHECK(m4.gridImportW == 250 && m4.phaseImportW[0] == 500 && m4.phaseImportW[1] == -150);   // como con SDongle
   HuaweiReader r5; HuaweiData d5;
   r5.configure("127.0.0.1", 15020, 3, 10, true, HuaweiSource::SmartLogger, 12);   // contador inexistente
   CHECK(!r5.poll(d5) && d5.lastError[0]);

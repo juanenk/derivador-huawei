@@ -46,6 +46,9 @@ void configToJson(const AppConfig& c, JsonObject o, bool includeSecrets) {
   o["mqttUser"] = c.mqttUser;
   o["mqttPass"] = includeSecrets ? c.mqttPass : (c.mqttPass[0] ? MASK : "");
   o["mqttTopic"] = c.mqttTopic;
+  o["remoteEnabled"] = c.remoteEnabled;
+  o["remoteUrl"] = c.remoteUrl;
+  o["remoteToken"] = includeSecrets ? c.remoteToken : (c.remoteToken[0] ? MASK : "");
   o["ssrActiveHigh"] = c.ssrActiveHigh;
   o["relayActiveHigh"] = c.relayActiveHigh;
   o["tempEnabled"] = c.tempEnabled;
@@ -113,6 +116,9 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
   setStr(c.mqttUser, sizeof(c.mqttUser), o["mqttUser"]);
   setStr(c.mqttPass, sizeof(c.mqttPass), o["mqttPass"], true);
   setStr(c.mqttTopic, sizeof(c.mqttTopic), o["mqttTopic"]);
+  setBool(c.remoteEnabled, o["remoteEnabled"]);
+  setStr(c.remoteUrl, sizeof(c.remoteUrl), o["remoteUrl"]);
+  setStr(c.remoteToken, sizeof(c.remoteToken), o["remoteToken"], true);
   setBool(c.ssrActiveHigh, o["ssrActiveHigh"]);
   setBool(c.relayActiveHigh, o["relayActiveHigh"]);
   setBool(c.tempEnabled, o["tempEnabled"]);

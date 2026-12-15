@@ -35,6 +35,8 @@ def smartlogger_inverter():
 def smartlogger_meter():
     d = {}
     d[32278], d[32279] = i32(250)  # comprando 250 W: positivo = importación
+    for a, v in ((32335, 500), (32337, -150), (32339, -100)):  # por fase, mismo signo
+        d[a], d[a + 1] = i32(v)
     return d
 
 def block(d):
