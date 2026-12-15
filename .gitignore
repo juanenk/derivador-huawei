@@ -16,3 +16,4 @@ tools/scan_*.txt
 web-remota/data/ajustes.php*
 web-remota/data/*.sqlite*
 koersolar-web-remota.zip
+koersolar-*.bin

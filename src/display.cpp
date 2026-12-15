@@ -249,7 +249,8 @@ void loop(const View& v, uint32_t now) {
   bool alert = v.ap || !v.wifiOk || v.st.overTemp || (v.enabled && !v.st.hw.ok) || v.buttonHeldMs > 0;
   if (alert) wake(now);
   if (!asleep_ && now - lastActivity_ > SLEEP_MS) { oled.setPowerSave(1); asleep_ = true; }
-  if (asleep_) return;
+  // Con la pantalla apagada se sigue dibujando en memoria (sin enviarla): la web y la
+  // web remota muestran siempre la imagen aunque la OLED esté en reposo.
 
   if ((int32_t)(now - manualUntil_) > 0 && now - pageSince_ > PAGE_MS[page_]) {
     page_ = (page_ + 1) % NPAGES;
@@ -279,7 +280,7 @@ void loop(const View& v, uint32_t now) {
     }
     overlay(a, b);
   }
-  oled.sendBuffer();
+  if (!asleep_) oled.sendBuffer();
 }
 
 size_t screenPbm(uint8_t* out) {
@@ -292,7 +293,7 @@ size_t screenPbm(uint8_t* out) {
       uint8_t v = 0;
       for (int i = 0; i < 8; i++)
         if (buf[(y / 8) * 128 + xb * 8 + i] & (1 << (y & 7))) v |= 0x80 >> i;
-      *p++ = asleep_ ? 0 : v;
+      *p++ = v;
     }
   }
   return SCREEN_PBM_BYTES;
