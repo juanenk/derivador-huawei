@@ -15,3 +15,4 @@ tools/scan_*.txt
 # Web remota: datos y ajustes de una instalación
 web-remota/data/ajustes.php*
 web-remota/data/*.sqlite*
+koersolar-web-remota.zip
