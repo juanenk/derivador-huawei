@@ -65,7 +65,7 @@ async function refresh() {
     : '<tr><td class="mut">Sin datos por fase</td><td></td></tr>';
   $('outs').innerHTML = (d.duty || []).map((v, k) => `<tr><td>SSR ${k + 1}</td><td>${nf(v)} %</td></tr>`).join('')
     + (d.relay || []).map((v, k) => {
-      if (d.relayKind && d.relayKind[k] < 0 && !v) return '';   // relé no usado
+      if (d.relayKind && d.relayKind[k] < 0 && !v) return `<tr><td>Relé ${k + 1}</td><td>off (no usado)</td></tr>`;
       const why = d.relayWhy && d.relayWhy[k] ? ` (${d.relayWhy[k]})` : '';
       const hrs = d.relayHours ? ` · ${d.relayHours[k].toFixed(1)} h hoy` : '';
       return `<tr><td>Relé ${k + 1}</td><td>${v ? 'ON' : 'off'}${why}${hrs}</td></tr>`;
