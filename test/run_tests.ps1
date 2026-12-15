@@ -41,9 +41,12 @@ try {
   $php = Get-Command php -ErrorAction SilentlyContinue
   if ($php) {
     $web = Join-Path ([IO.Path]::GetTempPath()) ('koersolar-web-' + [Guid]::NewGuid().ToString('N'))
-    Copy-Item (Join-Path $PSScriptRoot '..\web-remota') $web -Recurse
-    Remove-Item (Join-Path $web 'data\ajustes.php'), (Join-Path $web 'data\*.sqlite*') -ErrorAction SilentlyContinue
-    $phpSrv = Start-Process $php.Source -ArgumentList '-S', '127.0.0.1:18088', '-t', $web -PassThru -WindowStyle Hidden
+    # En una subcarpeta: la web guarda los datos en la carpeta de al lado (..\koersolar-data)
+    New-Item -ItemType Directory $web | Out-Null
+    $pub = Join-Path $web 'public'
+    Copy-Item (Join-Path $PSScriptRoot '..\web-remota') $pub -Recurse
+    Remove-Item (Join-Path $pub 'data\ajustes.php'), (Join-Path $pub 'data\*.sqlite*') -ErrorAction SilentlyContinue
+    $phpSrv = Start-Process $php.Source -ArgumentList '-S', '127.0.0.1:18088', '-t', $pub -PassThru -WindowStyle Hidden
     Start-Sleep -Milliseconds 800
     $env:PYTHONIOENCODING = 'utf-8'
     & $py (Join-Path $PSScriptRoot 'test_web_remota.py') 'http://127.0.0.1:18088'

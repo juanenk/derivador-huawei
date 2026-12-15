@@ -15,7 +15,7 @@ $newToken = null;
 if (!$s) {
     $problems = [];
     if (!extension_loaded('pdo_sqlite')) $problems[] = 'El hosting no tiene SQLite para PHP (pdo_sqlite).';
-    if (!is_writable(DATA_DIR)) $problems[] = 'La carpeta data no se puede escribir: dale permisos de escritura (755 o 775).';
+    if (!is_writable(DATA_DIR)) $problems[] = 'No se puede escribir en ' . basename(DATA_DIR) . ': dale permisos de escritura (755 o 775).';
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !$problems) {
         $p1 = (string)($_POST['p1'] ?? '');
         $p2 = (string)($_POST['p2'] ?? '');
