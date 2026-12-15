@@ -25,7 +25,9 @@ struct AppConfig {
   // Inversor
   char inverterIp[40] = "";
   uint16_t inverterPort = 502;
-  uint8_t unitId = 1;               // SDongle: normalmente 1. Conexión directa al WiFi del inversor: 0
+  uint8_t source = 0;               // 0 = SDongle / inversor, 1 = SmartLogger
+  uint8_t unitId = 1;               // SDongle: normalmente 1 (WiFi del inversor: 0). SmartLogger: dirección RS485 del inversor
+  uint8_t meterUnitId = 11;         // solo SmartLogger: dirección RS485 del contador
   uint16_t pollMs = 3000;
   uint16_t gapMs = 50;
   bool invertGridSign = false;

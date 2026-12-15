@@ -7,14 +7,21 @@
 //   37113  I32  W   potencia activa en el contador  (>0 = inyectando a red, <0 = comprando)
 //   37132/37134/37136 I32 W  potencia por fase A/B/C del contador trifásico
 //   30075  U32  W   potencia máxima del inversor (Pmax)
+//
+// A través de un SmartLogger3000 (ver docs/smartlogger-registros.md) el inversor y el
+// contador son equipos distintos, cada uno con su unit ID (su dirección RS485):
+//   inversor  32290 I32 W potencia activa AC, 32294 I32 W potencia de entrada FV
+//   contador  32278 I32 W potencia activa total (>0 = comprando: signo contrario al 37113)
 #pragma once
 #include <Arduino.h>
 #include <WiFiClient.h>
 #include "controller.h"
 
+enum class HuaweiSource : uint8_t { Inverter = 0, SmartLogger = 1 };
+
 struct HuaweiData {
   bool ok = false;
-  int32_t meterW = 0;           // valor bruto del registro 37113
+  int32_t meterW = 0;           // contador con el signo de Huawei/37113: >0 = inyectando
   int32_t phaseW[3] = {0, 0, 0};
   bool phasesOk = false;
   int32_t pvInputW = 0;
@@ -27,7 +34,9 @@ struct HuaweiData {
 
 class HuaweiReader {
  public:
-  void configure(const char* host, uint16_t port, uint8_t unitId, uint16_t gapMs, bool readPhases);
+  // unitId: inversor (SDongle) o inversor dentro del SmartLogger. meterUnitId: solo SmartLogger
+  void configure(const char* host, uint16_t port, uint8_t unitId, uint16_t gapMs, bool readPhases,
+                 HuaweiSource source = HuaweiSource::Inverter, uint8_t meterUnitId = 11);
   // Hace una lectura completa. Devuelve true si los registros imprescindibles se leyeron bien.
   bool poll(HuaweiData& d);
   // Convierte a la convención del controlador (importación positiva)
@@ -36,13 +45,17 @@ class HuaweiReader {
 
  private:
   bool ensureConnected(HuaweiData& d);
-  bool readRegs(uint16_t addr, uint16_t count, uint16_t* out, HuaweiData& d);
+  bool readRegs(uint8_t unit, uint16_t addr, uint16_t count, uint16_t* out, HuaweiData& d);
+  bool pollInverter(HuaweiData& d);
+  bool pollSmartLogger(HuaweiData& d);
   void fail(HuaweiData& d, const char* msg);
 
   WiFiClient client_;
   char host_[64] = "";
   uint16_t port_ = 502;
   uint8_t unit_ = 1;
+  uint8_t meterUnit_ = 11;
+  HuaweiSource source_ = HuaweiSource::Inverter;
   uint16_t gapMs_ = 50;
   bool readPhases_ = true;
   bool phasesSupported_ = true;

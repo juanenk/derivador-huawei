@@ -42,6 +42,17 @@ int main() {
   uint32_t errs = d2.errCount;
   CHECK(r2.poll(d2) && d2.errCount == errs);   // ya no vuelve a pedir 37132
 
+  // --- SmartLogger: inversor (unit 3) y contador (unit 11) por separado, signo del contador al revés
+  HuaweiReader r4; HuaweiData d4;
+  r4.configure("127.0.0.1", 15020, 3, 10, true, HuaweiSource::SmartLogger, 11);
+  bool p4 = r4.poll(d4);
+  printf("smartlogger: ok=%d pv=%d act=%d meter=%d err='%s'\n", p4, d4.pvInputW, d4.activeW, d4.meterW, d4.lastError);
+  CHECK(p4 && d4.pvInputW == 12345 && d4.activeW == 11800 && d4.meterW == -250 && !d4.phasesOk);
+  CHECK(HuaweiReader::toMeasurement(d4, false).gridImportW == 250);   // mismo resultado que con SDongle
+  HuaweiReader r5; HuaweiData d5;
+  r5.configure("127.0.0.1", 15020, 3, 10, true, HuaweiSource::SmartLogger, 12);   // contador inexistente
+  CHECK(!r5.poll(d5) && d5.lastError[0]);
+
   // --- Sin servidor
   HuaweiReader r3; HuaweiData d3;
   r3.configure("127.0.0.1", 15999, 1, 10, true);

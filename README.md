@@ -138,6 +138,15 @@ una bomba de calor. Respeta los tiempos mínimos de marcha y paro que pida el fa
 5. **No toques la configuración del antivertido.** El derivador solo consume; quien
    garantiza que no se inyecta sigue siendo el inversor.
 
+**Si la planta tiene un SmartLogger3000** (en lugar de SDongle), el derivador lee de él:
+en *Configuración*, pon *Origen de datos* = 1, la IP del SmartLogger, el *Unit ID del
+inversor* (su dirección RS485, la que aparece como `COM2-1` → 1) y el *Unit ID del
+contador* (por ejemplo `COM1-11` → 11). En el SmartLogger: *Ajustes → Parám comunicación →
+Modbus TCP* en "Habilitar (con límite)" con la IP del derivador entre los clientes, y modo
+de dirección "Dirección com". Los registros están en
+[docs/smartlogger-registros.md](docs/smartlogger-registros.md). Con SmartLogger no hay
+potencia por fase del contador, así que el límite por fase no actúa.
+
 **Si tu inversor no tiene SDongle** (algunos SUN2000-20KTL-M0 antiguos), según la
 documentación de la integración `huawei_solar` hay dos alternativas:
 - Conectarse al WiFi propio del inversor (`SUN2000-<nº serie>`): IP 192.168.200.1,
@@ -249,6 +258,7 @@ test/
   test_huawei.cpp      Prueba del lector Modbus contra mock_huawei.py
   test_config.cpp      Configuración ida y vuelta
   test_modulator.cpp   Modulación y bloqueo de salidas
+  leer_real.cpp        Lee un SDongle o SmartLogger real con el código del firmware
   run_tests.ps1        Ejecuta todas las pruebas en Windows
   mock_huawei.py       Inversor Huawei simulado (pymodbus)
 ```

@@ -29,7 +29,9 @@ void configToJson(const AppConfig& c, JsonObject o, bool includeSecrets) {
   o["adminPass"] = includeSecrets ? c.adminPass : (c.adminPass[0] ? MASK : "");
   o["inverterIp"] = c.inverterIp;
   o["inverterPort"] = c.inverterPort;
+  o["source"] = c.source;
   o["unitId"] = c.unitId;
+  o["meterUnitId"] = c.meterUnitId;
   o["pollMs"] = c.pollMs;
   o["gapMs"] = c.gapMs;
   o["invertGridSign"] = c.invertGridSign;
@@ -90,7 +92,9 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
   setStr(c.adminPass, sizeof(c.adminPass), o["adminPass"], true);
   setStr(c.inverterIp, sizeof(c.inverterIp), o["inverterIp"]);
   setNum(c.inverterPort, o["inverterPort"]);
+  setNum(c.source, o["source"]);
   setNum(c.unitId, o["unitId"]);
+  setNum(c.meterUnitId, o["meterUnitId"]);
   setNum(c.pollMs, o["pollMs"]);
   setNum(c.gapMs, o["gapMs"]);
   setBool(c.invertGridSign, o["invertGridSign"]);
@@ -148,6 +152,7 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
   if (c.ctrl.downGain < 0.2f) c.ctrl.downGain = 0.2f;
   if (c.ctrl.downGain > 1.5f) c.ctrl.downGain = 1.5f;
   if (c.ctrl.distribution > 1) c.ctrl.distribution = 0;
+  if (c.source > 1) c.source = 0;
   if (c.ctrl.exportLimitW < 0) c.ctrl.exportLimitW = 0;
   if (c.ctrl.exportTargetW < 0) c.ctrl.exportTargetW = 0;
   if (c.ctrl.exportTargetW > c.ctrl.exportLimitW) c.ctrl.exportTargetW = c.ctrl.exportLimitW / 2;

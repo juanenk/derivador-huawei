@@ -78,7 +78,8 @@ static void controlTask(void*) {
         c = gCfg;
         seenVersion = gCfgVersion;
       }
-      reader.configure(c.inverterIp, c.inverterPort, c.unitId, c.gapMs, c.readPhases);
+      reader.configure(c.inverterIp, c.inverterPort, c.unitId, c.gapMs, c.readPhases, (HuaweiSource)c.source,
+                       c.meterUnitId);
       ctrl.p = c.ctrl;
       for (int k = 0; k < NUM_CH; k++) ctrl.ch[k] = c.ch[k];
       for (int i = 0; i < NUM_RELAYS; i++) ctrl.rl[i] = c.rl[i];
