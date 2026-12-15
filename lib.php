@@ -4,7 +4,14 @@ declare(strict_types=1);
 
 date_default_timezone_set('Europe/Madrid');
 
-const DATA_DIR = __DIR__ . '/data';
+// Los datos van fuera de la carpeta pública si se puede (../koersolar-data): así no se pueden
+// descargar aunque el servidor ignore el .htaccess, y una publicación nueva desde Git no los toca.
+// Si no se puede crear esa carpeta, se usan los de ./data (protegida con .htaccess).
+define('DATA_DIR', (function (): string {
+    $out = dirname(__DIR__) . '/koersolar-data';
+    if (is_dir($out) || (@mkdir($out, 0700) && is_dir($out))) return $out;
+    return __DIR__ . '/data';
+})());
 const SETTINGS_FILE = DATA_DIR . '/ajustes.php';
 const ONLINE_S = 40;          // sin datos más tiempo que esto = desconectado
 const CMD_TTL_S = 600;        // una orden no recogida en 10 min caduca

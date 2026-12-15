@@ -6,7 +6,13 @@ el control. No hace falta abrir puertos en el router: la conexión sale de casa.
 
 Necesita PHP 8.1 o posterior con SQLite (pdo_sqlite) y HTTPS. No hace falta base de datos MySQL.
 
-## Instalación
+## Publicación desde GitHub (Hostinger)
+
+Cada cambio en `web-remota/` que llega a `main` se publica solo en la rama `web` del
+repositorio (`.github/workflows/publicar-web.yml`). Hostinger → *Git* descarga esa rama en
+la carpeta del subdominio y se actualiza sola con el webhook de despliegue automático.
+
+## Instalación a mano
 
 1. **Crea el subdominio** en el panel del hosting, por ejemplo `solar.hotelperros.com`,
    y activa su certificado HTTPS (Let's Encrypt), igual que con `agenda`.
@@ -39,11 +45,12 @@ Necesita PHP 8.1 o posterior con SQLite (pdo_sqlite) y HTTPS. No hace falta base
 ## Seguridad
 
 - Los datos van por HTTPS. KoerSolar comprueba el certificado (Let's Encrypt).
-- La contraseña y la clave del equipo se guardan cifradas (hash) en `data/ajustes.php`.
-- La carpeta `data` no se puede descargar (`.htaccess`). Además, el nombre de la base de
-  datos es aleatorio.
+- Los datos se guardan **fuera de la carpeta pública**, en `../koersolar-data/`. Si el
+  hosting no deja crearla, van a `data/`, que no se puede descargar (`.htaccess`). El nombre
+  de la base de datos es además aleatorio. Una publicación nueva desde Git no los toca.
+- La contraseña y la clave del equipo se guardan cifradas (hash) en `ajustes.php`.
 - 10 contraseñas erróneas bloquean el acceso 15 minutos.
-- **Si olvidas la contraseña**: borra `data/ajustes.php` por FTP y vuelve a instalar. El historial
+- **Si olvidas la contraseña**: borra `koersolar-data/ajustes.php` (o `data/ajustes.php`) por FTP y vuelve a instalar. El historial
   se conserva en el archivo `.sqlite`, pero la nueva instalación crea una base de datos nueva.
   Si quieres conservar el historial, avisa antes de reinstalar.
 
