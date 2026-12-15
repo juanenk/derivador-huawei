@@ -64,7 +64,12 @@ async function refresh() {
   $('phases').innerHTML = d.phaseImportW ? d.phaseImportW.map((w, k) => `<tr><td>L${k + 1}</td><td>${w > 0 ? '+' : ''}${esc(W(w))}</td></tr>`).join('')
     : '<tr><td class="mut">Sin datos por fase</td><td></td></tr>';
   $('outs').innerHTML = (d.duty || []).map((v, k) => `<tr><td>SSR ${k + 1}</td><td>${nf(v)} %</td></tr>`).join('')
-    + (d.relay || []).map((v, k) => `<tr><td>Relé ${k + 1}</td><td>${v ? 'ON' : 'off'}</td></tr>`).join('');
+    + (d.relay || []).map((v, k) => {
+      if (d.relayKind && d.relayKind[k] < 0 && !v) return '';   // relé no usado
+      const why = d.relayWhy && d.relayWhy[k] ? ` (${d.relayWhy[k]})` : '';
+      const hrs = d.relayHours ? ` · ${d.relayHours[k].toFixed(1)} h hoy` : '';
+      return `<tr><td>Relé ${k + 1}</td><td>${v ? 'ON' : 'off'}${why}${hrs}</td></tr>`;
+    }).join('');
   $('wifi').textContent = `${d.ip || '-'} (${d.rssi} dBm)`;
   $('fw').textContent = d.fw;
   $('up').textContent = dur(d.uptime);
