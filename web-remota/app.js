@@ -71,6 +71,11 @@ async function refresh() {
       return `<tr><td>Relé ${k + 1}</td><td>${v ? 'ON' : 'off'}${why}${hrs}</td></tr>`;
     }).join('');
   $('wifi').textContent = `${d.ip || '-'} (${d.rssi} dBm)`;
+  // Enlace a la web de la placa con la IP que tiene ahora (solo funciona conectado a su misma WiFi)
+  const ipOk = typeof d.ip === 'string' && /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(d.ip) && d.ip !== '0.0.0.0';
+  $('local').classList.toggle('hide', !ipOk);
+  $('localno').classList.toggle('hide', ipOk);
+  if (ipOk) { $('local').href = `http://${d.ip}/`; $('local').title = `http://${d.ip}/ — solo desde la misma WiFi que KoerSolar`; }
   $('fw').textContent = d.fw;
   $('up').textContent = dur(d.uptime);
   $('temp').textContent = d.tempC !== undefined ? nf(d.tempC, 1) + ' °C' : '-';
