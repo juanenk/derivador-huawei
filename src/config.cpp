@@ -89,6 +89,14 @@ void configToJson(const AppConfig& c, JsonObject o, bool includeSecrets) {
     x["offDelayMs"] = c.rl[i].offDelayMs;
     x["minOnMs"] = c.rl[i].minOnMs;
     x["minOffMs"] = c.rl[i].minOffMs;
+    x["kind"] = c.rl[i].kind;
+    x["priority"] = c.rl[i].priority;
+    x["allowImportW"] = c.rl[i].allowImportW;
+    x["winStartMin"] = c.rl[i].winStartMin;
+    x["winEndMin"] = c.rl[i].winEndMin;
+    x["minHoursDay"] = c.rl[i].minHoursDay;
+    x["fillStartMin"] = c.rl[i].fillStartMin;
+    x["fillEndMin"] = c.rl[i].fillEndMin;
   }
 }
 
@@ -158,6 +166,14 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
     setNum(c.rl[i].offDelayMs, r[i]["offDelayMs"]);
     setNum(c.rl[i].minOnMs, r[i]["minOnMs"]);
     setNum(c.rl[i].minOffMs, r[i]["minOffMs"]);
+    setNum(c.rl[i].kind, r[i]["kind"]);
+    setNum(c.rl[i].priority, r[i]["priority"]);
+    setNum(c.rl[i].allowImportW, r[i]["allowImportW"]);
+    setNum(c.rl[i].winStartMin, r[i]["winStartMin"]);
+    setNum(c.rl[i].winEndMin, r[i]["winEndMin"]);
+    setNum(c.rl[i].minHoursDay, r[i]["minHoursDay"]);
+    setNum(c.rl[i].fillStartMin, r[i]["fillStartMin"]);
+    setNum(c.rl[i].fillEndMin, r[i]["fillEndMin"]);
   }
 
   // Saneamiento de valores
@@ -170,6 +186,23 @@ void configFromJson(AppConfig& c, JsonObjectConst o) {
   if (c.ctrl.exportLimitW < 0) c.ctrl.exportLimitW = 0;
   if (c.ctrl.exportTargetW < 0) c.ctrl.exportTargetW = 0;
   if (c.ctrl.exportTargetW > c.ctrl.exportLimitW) c.ctrl.exportTargetW = c.ctrl.exportLimitW / 2;
+  for (int i = 0; i < NUM_RELAYS; i++) {
+    RelayParams& r = c.rl[i];
+    if (r.kind > RK_AC) r.kind = RK_OTHER;
+    if (r.priority < 1) r.priority = 1;
+    if (r.priority > 9) r.priority = 9;
+    if (r.loadW < 0) r.loadW = 0;
+    if (r.allowImportW < 0) r.allowImportW = 0;
+    if (r.minHoursDay < 0) r.minHoursDay = 0;
+    if (r.minHoursDay > 24) r.minHoursDay = 24;
+    int16_t* mins[] = {&r.winStartMin, &r.winEndMin, &r.fillStartMin, &r.fillEndMin};
+    for (int16_t* m : mins) { if (*m < 0) *m = 0; if (*m > 1439) *m = 1439; }
+    // Protecciones mínimas según el tipo de carga
+    if (r.kind == RK_AC && r.minOffMs < 180000) r.minOffMs = 180000;   // compresor: 3 min parado
+    if (r.kind == RK_AC && r.minOnMs < 180000) r.minOnMs = 180000;
+    if (r.kind == RK_PUMP && r.minOffMs < 60000) r.minOffMs = 60000;   // motor: no arrancar seguido
+    if (r.kind == RK_PUMP && r.minOnMs < 60000) r.minOnMs = 60000;
+  }
   for (int i = 0; i < NUM_CH; i++) {
     if (c.ch[i].maxDuty < 0) c.ch[i].maxDuty = 0;
     if (c.ch[i].maxDuty > 1) c.ch[i].maxDuty = 1;

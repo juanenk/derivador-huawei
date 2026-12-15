@@ -152,7 +152,10 @@ static void pageOutputs(const View& v) {
     oled.drawBox(17, y + 1, (int)(78 * d), 7);
     snprintf(b, sizeof b, "%3.0f%%", d * 100); right(b, y + 8);
   }
-  snprintf(b, sizeof b, "R1 %s  R2 %s", v.st.out.relay[0] ? "ON" : "off", v.st.out.relay[1] ? "ON" : "off");
+  // Relés: off, SOL (excedente), MIN (completando horas mínimas), MAN (prueba manual)
+  static const char* const RW[] = {"off", "SOL", "MIN", "MAN"};
+  auto rws = [&](int i) { uint8_t w = v.st.out.relayWhy[i]; return v.st.out.relay[i] ? (w <= 3 && w ? RW[w] : "ON") : "off"; };
+  snprintf(b, sizeof b, "R1 %s  R2 %s", rws(0), rws(1));
   oled.drawUTF8(0, 61, b);
   if (v.tempEnabled) {
     if (isnan(v.st.tempC)) right("T --", 61);

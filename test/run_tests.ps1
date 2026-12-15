@@ -23,6 +23,7 @@ $phpSrv = $null
 $web = $null
 try {
   Invoke-PcTest 'sim' @('-D_USE_MATH_DEFINES', 'sim_controller.cpp', '../src/controller.cpp')
+  Invoke-PcTest 'relays' @('-D_USE_MATH_DEFINES', 'test_relays.cpp', '../src/controller.cpp')
   Invoke-PcTest 'config' @('-DARDUINOJSON_ENABLE_ARDUINO_STRING=1', '-Istubs', "-I$json", 'test_config.cpp', '../src/config.cpp')
   Invoke-PcTest 'modulator' @('-Istubs', 'test_modulator.cpp', '../src/modulator.cpp')
   Invoke-PcTest 'button' @('test_button.cpp')

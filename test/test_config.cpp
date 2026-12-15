@@ -27,6 +27,16 @@ int main() {
   JsonDocument q; deserializeJson(q, "{\"ctrl\":{\"exportLimitW\":200,\"exportTargetW\":500}}");
   configFromJson(b, q.as<JsonObjectConst>());
   CHECK(b.ctrl.exportLimitW == 200 && b.ctrl.exportTargetW == 100);   // objetivo por encima del límite => la mitad
+  // Relés: tipo, prioridad, franjas y horas mínimas; protecciones mínimas del aire acondicionado
+  JsonDocument r; deserializeJson(r, "{\"rl\":[{},{\"kind\":2,\"priority\":0,\"minOffMs\":1000,\"minOnMs\":0,"
+    "\"winStartMin\":600,\"winEndMin\":1200,\"minHoursDay\":30,\"fillStartMin\":-5,\"fillEndMin\":480,\"allowImportW\":300}]}");
+  configFromJson(b, r.as<JsonObjectConst>());
+  CHECK(b.rl[1].kind == RK_AC && b.rl[1].priority == 1 && b.rl[1].minOffMs == 180000 && b.rl[1].minOnMs == 180000);
+  CHECK(b.rl[1].winStartMin == 600 && b.rl[1].winEndMin == 1200 && b.rl[1].minHoursDay == 24 && b.rl[1].fillStartMin == 0);
+  CHECK(b.rl[1].allowImportW == 300);
+  JsonDocument r2; configToJson(b, r2.to<JsonObject>(), true);
+  AppConfig c2; configFromJson(c2, r2.as<JsonObjectConst>());
+  CHECK(c2.rl[1].kind == RK_AC && c2.rl[1].winEndMin == 1200 && c2.rl[1].fillEndMin == 480);
   printf(fails ? "RESULTADO: %d fallos\n" : "RESULTADO: OK\n", fails);
   return fails;
 }

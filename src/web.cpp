@@ -41,6 +41,14 @@ void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o) {
   for (int k = 0; k < NUM_CH; k++) d.add(roundf(s.out.duty[k] * 1000) / 10.0f);
   JsonArray r = o["relay"].to<JsonArray>();
   for (int i = 0; i < NUM_RELAYS; i++) r.add(s.out.relay[i]);
+  JsonArray rw = o["relayWhy"].to<JsonArray>();
+  for (int i = 0; i < NUM_RELAYS; i++) rw.add(relayWhyName(s.out.relayWhy[i]));
+  JsonArray rh = o["relayHours"].to<JsonArray>();
+  for (int i = 0; i < NUM_RELAYS; i++) rh.add(roundf(s.relayHours[i] * 100) / 100.0f);
+  JsonArray rb = o["relayWaitS"].to<JsonArray>();
+  for (int i = 0; i < NUM_RELAYS; i++) rb.add(s.relayBackoffS[i]);
+  JsonArray rk = o["relayKind"].to<JsonArray>();
+  for (int i = 0; i < NUM_RELAYS; i++) rk.add(c.rl[i].enabled ? c.rl[i].kind : -1);
   if (!isnan(s.tempC)) o["tempC"] = s.tempC;
   o["overTemp"] = s.overTemp;
   o["signWarning"] = s.signWarning;

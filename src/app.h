@@ -18,6 +18,8 @@ struct AppStatus {
   double kWhTotal = 0;
   uint8_t probeFailures = 0;
   float capacityW = 0;
+  float relayHours[NUM_RELAYS] = {0, 0};
+  uint32_t relayBackoffS[NUM_RELAYS] = {0, 0};
 };
 
 struct ManualCmd {

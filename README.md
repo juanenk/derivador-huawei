@@ -2,7 +2,7 @@
 
 Dispositivo basado en ESP32 que aprovecha la producción que el antivertido de un
 Huawei SUN2000 trifásico está **recortando**, y la manda a resistencias (agua
-caliente, piscina…) y, opcionalmente, a cargas todo/nada (bomba de calor, contactores).
+caliente, piscina…) y, opcionalmente, a cargas todo/nada (bomba de piscina, bomba de calor, luces…).
 
 Lo inspira [FreeDS](https://github.com/pablozg/freeds) y lee los mismos registros
 Huawei que FreeDS (37113 y 32064), pero el código es propio. Hay dos cambios de
@@ -123,6 +123,42 @@ Con el ULN2003 la lógica es **activa a nivel alto** (opción por defecto en la 
 Las salidas de relé no excitan nada de potencia directamente: el relé de 5 V acciona la
 bobina de un contactor, o la entrada de "marcha/paro" o "contacto libre de tensión" de
 una bomba de calor. Respeta los tiempos mínimos de marcha y paro que pida el fabricante.
+
+**Nunca conectes un motor, un compresor ni luces a un SSR**: los SSR modulan la potencia y
+solo valen para resistencias. Todo lo demás va por un relé, que enciende o apaga del todo.
+
+En *Configuración → Cargas todo/nada* cada relé tiene:
+
+| Ajuste | Para qué sirve |
+|---|---|
+| Tipo de carga | *Bomba o motor*, *Aire acondicionado* u *Otros* (luces, cargador…). Propone los tiempos y fija protecciones mínimas: el aire acondicionado no se para ni se vuelve a arrancar antes de 3 min, y una bomba, antes de 1 min |
+| Prioridad | 1 = se enciende la primera y se apaga la última |
+| Consumo | Potencia aproximada de la carga |
+| Red tolerada | Cuánta red se acepta con la carga encendida antes de apagarla (0 = solo excedente) |
+| Usar excedente desde/hasta | Franja del día en la que puede encenderse con sol (igual = todo el día) |
+| Horas mínimas al día | Si con sol no se cumplen, se completan con red en la franja *completar desde/hasta* (por defecto de 0:00 a 8:00, horario valle). Al final de esa franja empieza el día siguiente del relé |
+| Tiempos | Excedente necesario para encender, importación necesaria para apagar, y mínimos encendido y apagado |
+
+Cómo decide encender:
+
+- **Con resistencias** que puedan absorber más que la carga: las resistencias hacen de sonda.
+  Si llevan un rato absorbiendo más de lo que consume la carga, esa potencia pasa a la carga.
+- **Sin resistencias** (o con menos potencia que la carga): con antivertido el excedente no se
+  ve, así que **prueba**. Si la red no aporta nada y el inversor no está al máximo, enciende y
+  espera a que el inversor suba. Si aparece importación, apaga en menos de un minuto (el aire
+  acondicionado, al cumplir su mínimo) y la siguiente prueba espera 10, 20, 40 y luego 60 min.
+  Si aguanta, la carga se queda.
+- Con varias cargas, solo cambia una en cada lectura, y la importación apaga primero la de
+  menor prioridad.
+
+La pantalla muestra en cada relé `SOL` (encendido con excedente), `MIN` (completando horas
+mínimas) o `MAN` (prueba manual). La web muestra además las horas que lleva hoy.
+
+Las horas del día se cuentan desde el último arranque de KoerSolar: si se reinicia, vuelven a 0.
+
+**Aire acondicionado:** cortarle la alimentación con un relé no es buena idea; muchos equipos
+no vuelven a arrancar solos. Úsalo solo si tu equipo tiene entrada de marcha/paro o lo admite
+el fabricante.
 
 ---
 

@@ -80,7 +80,7 @@ async function tick(){try{const s=await (await fetch('/api/status')).json();en=s
  $('err').textContent=s.error||'';$('tog').textContent=en?'Desactivar':'Activar';
  $('grid').innerHTML=W(s.gridImportW);$('pv').innerHTML=W(s.pvInputW);$('inv').innerHTML=W(s.inverterW);$('div').innerHTML=W(s.divertedW);
  $('divb').style.width=(s.capacityW?Math.min(100,100*s.demandW/s.capacityW):0)+'%';
- let h='';s.duty.forEach((d,i)=>h+=`<tr><td>SSR ${i+1} (L${i+1})</td><td>${d.toFixed(1)} %</td></tr>`);s.relay.forEach((r,i)=>h+=`<tr><td>Relé ${i+1}</td><td>${r?'ON':'off'}</td></tr>`);$('outs').innerHTML=h;
+ let h='';s.duty.forEach((d,i)=>h+=`<tr><td>SSR ${i+1} (L${i+1})</td><td>${d.toFixed(1)} %</td></tr>`);s.relay.forEach((r,i)=>{if(s.relayKind&&s.relayKind[i]<0&&!r)return;const why=s.relayWhy&&s.relayWhy[i]?' ('+s.relayWhy[i]+')':'';const hh=s.relayHours?' · '+s.relayHours[i].toFixed(1)+' h hoy':'';const w=s.relayWaitS&&s.relayWaitS[i]&&!r?' · próxima prueba en espera '+Math.round(s.relayWaitS[i]/60)+' min':'';h+=`<tr><td>Relé ${i+1}</td><td>${r?'ON':'off'}${why}${hh}${w}</td></tr>`;});$('outs').innerHTML=h;
  $('eday').textContent=s.kWhToday.toFixed(2)+' kWh';$('etot').textContent=s.kWhTotal.toFixed(1)+' kWh';
  $('temp').textContent=s.tempC!=null?s.tempC.toFixed(1)+' °C'+(s.overTemp?' (corte)':''):'-';
  $('ph').textContent=s.phaseImportW?s.phaseImportW.map(x=>Math.round(x)).join(' / ')+' W':'-';
@@ -98,12 +98,18 @@ async function oled(){try{const r=await fetch('/api/screen');if(!r.ok)return;con
 setInterval(()=>{if(!$('st').classList.contains('hide'))oled()},1000);oled();
 $('rb').onclick=()=>{if(confirm('¿Reiniciar KoerSolar?'))post('/api/reboot',{})};
 // ---- Configuración
+// Campos de cada relé. Tipos: s = lista, h = hora (minutos del día), sec = segundos (se guarda en ms)
+const KINDS='0=Otros (luces, cargador…)|1=Bomba o motor|2=Aire acondicionado';
+const RLF=i=>{const r='rl.'+i+'.',n='Relé '+(i+1)+': ';return [[r+'enabled',n+'activo','b'],[r+'kind',n+'tipo de carga<small>Al cambiarlo se proponen tiempos adecuados</small>','s:'+KINDS],[r+'priority',n+'prioridad<small>1 = se enciende la primera y se apaga la última</small>','n'],[r+'loadW',n+'consumo (W)','n'],[r+'allowImportW',n+'red tolerada encendida (W)<small>0 = solo con excedente</small>','n'],[r+'winStartMin',n+'usar excedente desde','h'],[r+'winEndMin',n+'hasta<small>Igual que el inicio = todo el día</small>','h'],[r+'minHoursDay',n+'horas mínimas al día<small>0 = sin mínimo. Si no se cumplen con sol, se completan con red en la franja siguiente</small>','n'],[r+'fillStartMin',n+'completar con red desde','h'],[r+'fillEndMin',n+'hasta<small>Por ejemplo 0:00–8:00 (valle). A esta hora empieza el día siguiente de este relé</small>','h'],[r+'onDelayMs',n+'excedente necesario para encender (s)','sec'],[r+'offDelayMs',n+'importación necesaria para apagar (s)','sec'],[r+'minOnMs',n+'mínimo encendido (s)','sec'],[r+'minOffMs',n+'mínimo apagado (s)','sec']];};
+// Tiempos propuestos por tipo (s): encender, apagar, mínimo encendido, mínimo apagado
+const KDEF={0:[30,20,60,60],1:[60,30,300,300],2:[120,60,600,300]};
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 const F=[
 ['Red WiFi',[['wifiSsid','Nombre de la red (SSID)','t'],['wifiPass','Contraseña WiFi','p'],['hostname','Nombre del equipo (hostname.local)','t'],['staticIp','IP fija<small>Vacío = automática. Si la pones, rellena también la puerta de enlace</small>','t'],['gateway','Puerta de enlace (router)','t'],['netmask','Máscara de red','t'],['dns','DNS<small>Vacío = la puerta de enlace</small>','t'],['adminPass','Contraseña de la web (usuario admin; vacío = sin clave)','p']]],
 ['Inversor Huawei (Modbus TCP)',[['source','Origen de datos (0 = SDongle o inversor, 1 = SmartLogger)','n'],['inverterIp','IP del SDongle, inversor o SmartLogger','t'],['inverterPort','Puerto','n'],['unitId','Unit ID del inversor<small>SDongle: 1; WiFi interno del inversor: 0; SmartLogger: dirección RS485 del inversor</small>','n'],['meterUnitId','Unit ID del contador<small>Solo SmartLogger: dirección RS485 del contador</small>','n'],['pollMs','Intervalo de lectura (ms)','n'],['gapMs','Pausa entre peticiones (ms)','n'],['invertGridSign','Invertir signo del contador','b'],['readPhases','Leer potencia por fase','b']]],
 ['Regulación',[['controlEnabled','Control automático activo','b'],['ctrl.exportLimitW','Exportación que permite el antivertido (W)<small>0 = sin excedentes (el derivador sondea). Si el antivertido deja exportar, pon aquí su límite</small>','n'],['ctrl.exportTargetW','Exportación objetivo (W)<small>Solo si la anterior es mayor que 0. Menor que el límite, por ejemplo la mitad</small>','n'],['ctrl.targetImportW','Consigna de importación (W)<small>Solo sin excedentes: se añade carga mientras la red aporte menos que esto</small>','n'],['ctrl.bandW','Banda muerta (W)','n'],['ctrl.rampUpW','Escalón de subida inicial (W)','n'],['ctrl.rampMaxW','Escalón de subida máximo (W)','n'],['ctrl.downGain','Ganancia de bajada (0,2–1,5)','n'],['ctrl.holdBaseMs','Espera tras bajar (ms)','n'],['ctrl.holdMaxMs','Espera máxima (ms)','n'],['ctrl.minPvW','FV mínima para funcionar (W)','n'],['ctrl.inverterMaxW','Potencia máx. inversor (W)','n'],['ctrl.inverterHeadroomPct','Margen inversor saturado (%)','n'],['ctrl.dataTimeoutMs','Corte por falta de datos (ms)','n'],['ctrl.distribution','Reparto (0 = equilibrado, 1 = secuencial)','n'],['ctrl.phaseImportLimitW','Límite de importación por fase (W, 0 = off)','n']]],
 ['Salidas SSR',[['ssrActiveHigh','SSR activo a nivel alto (requiere reinicio)','b'],['ch.0.enabled','SSR 1 (L1) activo','b'],['ch.0.ratedW','SSR 1 potencia resistencia (W)','n'],['ch.0.maxDuty','SSR 1 modulación máx. (0–1)','n'],['ch.1.enabled','SSR 2 (L2) activo','b'],['ch.1.ratedW','SSR 2 potencia resistencia (W)','n'],['ch.1.maxDuty','SSR 2 modulación máx. (0–1)','n'],['ch.2.enabled','SSR 3 (L3) activo','b'],['ch.2.ratedW','SSR 3 potencia resistencia (W)','n'],['ch.2.maxDuty','SSR 3 modulación máx. (0–1)','n']]],
-['Cargas todo/nada (relés)',[['relayActiveHigh','Relés activos a nivel alto','b'],['rl.0.enabled','Relé 1 activo','b'],['rl.0.loadW','Relé 1 consumo de la carga (W)','n'],['rl.0.onDelayMs','Relé 1 retardo encendido (ms)','n'],['rl.0.offDelayMs','Relé 1 retardo apagado (ms)','n'],['rl.0.minOnMs','Relé 1 tiempo mín. encendido (ms)','n'],['rl.0.minOffMs','Relé 1 tiempo mín. apagado (ms)','n'],['rl.1.enabled','Relé 2 activo','b'],['rl.1.loadW','Relé 2 consumo (W)','n'],['rl.1.onDelayMs','Relé 2 retardo encendido (ms)','n'],['rl.1.offDelayMs','Relé 2 retardo apagado (ms)','n'],['rl.1.minOnMs','Relé 2 tiempo mín. encendido (ms)','n'],['rl.1.minOffMs','Relé 2 tiempo mín. apagado (ms)','n']]],
+['Cargas todo/nada (relés)<small> — bombas, aire acondicionado, luces… Nunca en un SSR</small>',[['relayActiveHigh','Relés activos a nivel alto','b']].concat(RLF(0),RLF(1))],
 ['Temperatura (DS18B20 opcional)',[['tempEnabled','Sensor activo (si falla, corta)','b'],['tempMaxC','Temperatura de corte (°C)','n'],['tempHystC','Histéresis (°C)','n']]],
 ['Acceso remoto (web propia)',[['remoteEnabled','Enviar el estado a la web remota','b'],['remoteUrl','Dirección de recepción<small>Por ejemplo https://solar.hotelperros.com/api.php</small>','t'],['remoteToken','Clave del equipo<small>La que muestra la web remota al instalarla</small>','p']]],
 ['MQTT (opcional, Home Assistant)',[['mqttEnabled','MQTT activo','b'],['mqttHost','Servidor','t'],['mqttPort','Puerto','n'],['mqttUser','Usuario','t'],['mqttPass','Contraseña','p'],['mqttTopic','Tema base','t']]]];
@@ -112,9 +118,18 @@ const set=(o,p,v)=>{const ks=p.split('.');let a=o;ks.slice(0,-1).forEach((k,i)=>
 let cfg={};
 async function loadCfg(){cfg=await (await fetch('/api/config')).json();let h='';
  F.forEach(([t,fs])=>{h+=`<fieldset><legend>${t}</legend>`;fs.forEach(([p,l,ty])=>{const v=get(cfg,p);
-  h+=`<label><span>${l}</span>`+(ty=='b'?`<input type=checkbox data-p="${p}" data-t="b" ${v?'checked':''}>`:`<input type="${ty=='p'?'password':(ty=='n'?'number':'text')}" step="any" data-p="${p}" data-t="${ty}" value="${v??''}">`)+`</label>`;});h+='</fieldset>';});
- $('f').innerHTML=h;}
-$('save').onclick=async()=>{const o={};document.querySelectorAll('#f input').forEach(i=>{const t=i.dataset.t;set(o,i.dataset.p,t=='b'?i.checked:(t=='n'?Number(i.value):i.value));});
+  let inp;
+  if(ty=='b')inp=`<input type=checkbox data-p="${p}" data-t="b" ${v?'checked':''}>`;
+  else if(ty.startsWith('s:'))inp=`<select data-p="${p}" data-t="s">`+ty.slice(2).split('|').map(o=>{const[k,t]=o.split('=');return `<option value="${k}" ${String(v)==k?'selected':''}>${t}</option>`}).join('')+'</select>';
+  else if(ty=='h')inp=`<input type=time data-p="${p}" data-t="h" value="${hm(v||0)}">`;
+  else if(ty=='sec')inp=`<input type=number step=1 min=0 data-p="${p}" data-t="sec" value="${v==null?'':Math.round(v/1000)}">`;
+  else inp=`<input type="${ty=='p'?'password':(ty=='n'?'number':'text')}" step="any" data-p="${p}" data-t="${ty}" value="${v??''}">`;
+  h+=`<label><span>${l}</span>${inp}</label>`;});h+='</fieldset>';});
+ $('f').innerHTML=h;
+ document.querySelectorAll('#f select[data-p$=".kind"]').forEach(sel=>sel.onchange=()=>{const r=sel.dataset.p.replace('kind','');
+  ['onDelayMs','offDelayMs','minOnMs','minOffMs'].forEach((k,j)=>{const e=document.querySelector(`#f [data-p="${r+k}"]`);if(e)e.value=KDEF[sel.value][j];});});}
+$('save').onclick=async()=>{const o={};document.querySelectorAll('#f input,#f select').forEach(i=>{const t=i.dataset.t;const v=i.value;
+  set(o,i.dataset.p,t=='b'?i.checked:t=='n'||t=='s'?Number(v):t=='sec'?Math.round(Number(v)*1000):t=='h'?(v?Number(v.slice(0,2))*60+Number(v.slice(3,5)):0):v);});
  const r=await post('/api/config',o);
  $('saved').textContent=r.saved?(r.reboot?' Guardado. Reiniciando...':' Guardado.'):' Error al guardar';};
 </script></body></html>)HTML";

@@ -132,6 +132,11 @@ static void controlTask(void*) {
     ctrl.overTemp = overTemp;
 
     // Control y salidas
+    {
+      struct tm tc;
+      bool clk = getLocalTime(&tc, 0);
+      ctrl.setClock(clk, clk ? tc.tm_hour * 60 + tc.tm_min : 0);
+    }
     ControlOutput out = ctrl.update(m, millis());
     for (int k = 0; k < NUM_CH; k++) modulator::setDuty(k, out.duty[k]);
     for (int i = 0; i < NUM_RELAYS; i++) writeRelay(i, out.relay[i]);
@@ -177,6 +182,10 @@ static void controlTask(void*) {
       gStatus.kWhTotal = kWhTotal;
       gStatus.probeFailures = ctrl.probeFailures();
       gStatus.capacityW = ctrl.capacityW();
+      for (int i = 0; i < NUM_RELAYS; i++) {
+        gStatus.relayHours[i] = ctrl.relayHours(i);
+        gStatus.relayBackoffS[i] = ctrl.relayBackoffMs(i) / 1000;
+      }
     }
     mqttPublishStatus();
 
