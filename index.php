@@ -125,7 +125,16 @@ page_head('Panel', csrf_token()); ?>
 
 <section id="day" class="hide">
   <div class="top"><button class="btn sec" data-nav="-1">‹</button><input type="date" id="dsel"><button class="btn sec" data-nav="1">›</button></div>
-  <div class="card"><div id="dchart" class="chart"></div><div class="legend" id="dleg"></div></div>
+  <div class="card">
+    <div class="zoom">
+      <button class="btn sec small" data-z="all">Todo el día</button><button class="btn sec small" data-z="sun">Horas de sol</button><button class="btn sec small" data-z="last">Últimas 3 h</button>
+      <span class="zr">de <select id="zfrom" aria-label="Desde"></select> a <select id="zto" aria-label="Hasta"></select></span>
+      <span class="zr"><button class="btn sec small" data-z="left" aria-label="Antes">‹</button><button class="btn sec small" data-z="out" aria-label="Alejar">−</button><button class="btn sec small" data-z="in" aria-label="Acercar">+</button><button class="btn sec small" data-z="right" aria-label="Después">›</button></span>
+    </div>
+    <div class="chartwrap"><div id="dchart" class="chart day"></div><div id="dtip" class="tip hide"></div></div>
+    <div class="legend" id="dleg"></div><div class="mut" id="zinfo"></div>
+    <div id="ztot"></div>
+  </div>
   <div class="card"><table class="kv" id="dtot"></table></div>
 </section>
 

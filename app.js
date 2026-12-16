@@ -117,41 +117,144 @@ function svgEl(tag, attrs, parent) {
 }
 function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
 function axes(svg, w, h, pad, ymin, ymax, unit) {
-  const steps = 5;
-  for (let i = 0; i <= steps; i++) {
-    const v = ymin + (ymax - ymin) * i / steps, y = pad.t + (h - pad.t - pad.b) * (1 - i / steps);
-    svgEl('line', {x1: pad.l, x2: w - pad.r, y1: y, y2: y, stroke: v === 0 ? '#9aa39d' : '#e1e4df'}, svg);
-    svgEl('text', {x: pad.l - 6, y: y + 4, 'text-anchor': 'end'}, svg).textContent = nf(v, Math.abs(ymax - ymin) < 5 ? 1 : 0);
+  // Rayas en valores redondos (0,5 · 1 · 2 · 2,5 · 5 ...), con el 0 siempre incluido
+  const step = niceMax((ymax - ymin) / 5), dec = step % 1 ? 1 : 0;
+  for (let v = Math.ceil(ymin / step - 1e-9) * step; v <= ymax + 1e-9; v += step) {
+    const y = pad.t + (h - pad.t - pad.b) * (ymax - v) / (ymax - ymin), z = Math.abs(v) < 1e-9;
+    svgEl('line', {x1: pad.l, x2: w - pad.r, y1: y, y2: y, stroke: z ? '#9aa39d' : '#e1e4df'}, svg);
+    svgEl('text', {x: pad.l - 6, y: y + 4, 'text-anchor': 'end'}, svg).textContent = nf(z ? 0 : v, dec);
   }
   svgEl('text', {x: pad.l - 6, y: pad.t - 8, 'text-anchor': 'end'}, svg).textContent = unit;
 }
 function legend(el, items) { el.innerHTML = items.map(([t, c]) => `<span style="--c:var(${c})">${t}</span>`).join(''); }
 
-// Día: líneas en kW cada minuto
+// Día: líneas en kW cada minuto, con zoom por tramo horario
+let dayR = null, dayZ = [0, 86400];   // tramo visible en segundos desde las 0:00 (se conserva al cambiar de día)
+const hm = s => { s = Math.round(s / 60); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
 async function loadDay() {
   const dsel = $('dsel');
   if (!dsel.value) dsel.value = new Date().toLocaleDateString('sv-SE');
-  const r = await api('day&d=' + dsel.value);
+  dayR = await api('day&d=' + dsel.value);
+  drawDay();
+}
+
+function setZoom(a, b) {
+  const max = dayR ? dayR.secs : 86400;
+  a = Math.max(0, Math.min(a, max)); b = Math.max(0, Math.min(b, max));
+  if (b - a < 1800) { const c = (a + b) / 2; a = Math.max(0, c - 900); b = Math.min(max, a + 1800); a = b - 1800; }
+  dayZ = [a, b];
+  drawDay();
+}
+
+// Botones de tramo
+document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
+  const z = b.dataset.z, pts = dayR ? dayR.points : [];
+  if (z === 'all') return setZoom(0, dayR ? dayR.secs : 86400);
+  if (z === 'sun') {
+    const sun = pts.filter(p => p[2] > 30);
+    if (!sun.length) return setZoom(8 * 3600, 18 * 3600);
+    return setZoom(Math.floor((sun[0][0] - 1800) / 3600) * 3600, Math.ceil((sun[sun.length - 1][0] + 1800) / 3600) * 3600);
+  }
+  if (z === 'last') { const t = pts.length ? pts[pts.length - 1][0] + 60 : 86400; return setZoom(t - 3 * 3600, t); }
+  if (z === 'in') { const c = (dayZ[0] + dayZ[1]) / 2, w = (dayZ[1] - dayZ[0]) / 4; return setZoom(c - w, c + w); }
+  if (z === 'out') { const c = (dayZ[0] + dayZ[1]) / 2, w = dayZ[1] - dayZ[0]; return setZoom(c - w, c + w); }
+  if (z === 'left' || z === 'right') { const w = dayZ[1] - dayZ[0], s = (z === 'left' ? -1 : 1) * w / 2; const a = Math.max(0, Math.min(dayZ[0] + s, (dayR ? dayR.secs : 86400) - w)); return setZoom(a, a + w); }
+});
+(() => {
+  const opts = Array.from({length: 25}, (_, i) => `<option value="${i}">${i}:00</option>`).join('');
+  $('zfrom').innerHTML = opts; $('zto').innerHTML = opts;
+  const ch = () => { let a = +$('zfrom').value, b = +$('zto').value; if (b <= a) b = Math.min(24, a + 1); setZoom(a * 3600, b * 3600); };
+  $('zfrom').onchange = ch; $('zto').onchange = ch;
+})();
+
+function drawDay() {
+  if (!dayR) return;
+  const r = dayR, [za, zb] = dayZ, narrow = innerWidth < 600;
   const el = $('dchart'); el.innerHTML = '';
-  const w = el.clientWidth || 800, h = el.clientHeight || 300, pad = {l: 44, r: 10, t: 22, b: 24};
+  const w = el.clientWidth || 800, h = el.clientHeight || 300, pad = {l: narrow ? 34 : 44, r: 8, t: 22, b: 24};
   const svg = svgEl('svg', {viewBox: `0 0 ${w} ${h}`}, el);
-  const pts = r.points;
-  const hasPh = pts.some(p => p[5]);
+  const pts = r.points.filter(p => p[0] >= za - 60 && p[0] <= zb);
   let ymax = 0.5, ymin = 0;
-  pts.forEach(p => { ymax = Math.max(ymax, p[1] / 1000, p[2] / 1000, p[3] / 1000); ymin = Math.min(ymin, p[1] / 1000); });
+  pts.forEach(p => { if (p[0] < za) return; ymax = Math.max(ymax, p[1] / 1000, p[2] / 1000, p[3] / 1000); ymin = Math.min(ymin, p[1] / 1000); });
   ymax = niceMax(ymax); ymin = ymin < 0 ? -niceMax(-ymin) : 0;
   axes(svg, w, h, pad, ymin, ymax, 'kW');
-  const X = t => pad.l + (w - pad.l - pad.r) * t / r.secs, Y = v => pad.t + (h - pad.t - pad.b) * (ymax - v) / (ymax - ymin);
-  for (let hh = 0; hh <= 24; hh += 3) svgEl('text', {x: X(hh * 3600), y: h - 6, 'text-anchor': 'middle'}, svg).textContent = hh + 'h';
-  const line = (idx, color, f = v => v) => {
+  const pw = w - pad.l - pad.r;
+  const X = t => pad.l + pw * (t - za) / (zb - za), Y = v => pad.t + (h - pad.t - pad.b) * (ymax - v) / (ymax - ymin);
+  // Marcas de hora: un paso que deje ~60 px entre etiquetas
+  const span = zb - za, step = [600, 900, 1800, 3600, 7200, 10800, 21600].find(s => pw / (span / s) >= (narrow ? 48 : 60)) || 21600;
+  for (let t = Math.ceil(za / step) * step; t <= zb; t += step) {
+    svgEl('line', {x1: X(t), x2: X(t), y1: pad.t, y2: h - pad.b, stroke: '#eef0ec'}, svg);
+    svgEl('text', {x: X(t), y: h - 6, 'text-anchor': 'middle'}, svg).textContent = t % 3600 ? hm(t) : (t / 3600) + 'h';
+  }
+  const clip = svgEl('clipPath', {id: 'dclip'}, svgEl('defs', {}, svg));
+  svgEl('rect', {x: pad.l, y: 0, width: pw, height: h}, clip);
+  const line = (idx, color) => {
     let d = '', prev = -1e9;
-    pts.forEach(p => { const v = f(p[idx]); if (v === null) return; d += (p[0] - prev > 180 ? 'M' : 'L') + X(p[0]).toFixed(1) + ',' + Y(v / 1000).toFixed(1); prev = p[0]; });
-    svgEl('path', {d, fill: 'none', stroke: `var(${color})`, 'stroke-width': 1.6, 'stroke-linejoin': 'round'}, svg);
+    pts.forEach(p => { d += (p[0] - prev > 180 ? 'M' : 'L') + X(p[0]).toFixed(1) + ',' + Y(p[idx] / 1000).toFixed(1); prev = p[0]; });
+    svgEl('path', {d, fill: 'none', stroke: `var(${color})`, 'stroke-width': span <= 4 * 3600 ? 2 : 1.6, 'stroke-linejoin': 'round', 'clip-path': 'url(#dclip)'}, svg);
   };
   line(2, '--c-inv'); line(3, '--c-div'); line(1, '--c-grid');
+  if (!pts.length) svgEl('text', {x: pad.l + pw / 2, y: h / 2, 'text-anchor': 'middle'}, svg).textContent = r.points.length ? 'Sin datos en este tramo' : 'Sin datos este día';
   legend($('dleg'), [['Producción del inversor', '--c-inv'], ['A las resistencias', '--c-div'], ['Red (+ compra, − sale)', '--c-grid']]);
+
+  // Controles de tramo
+  const full = za <= 0 && zb >= r.secs;
+  $('zfrom').value = Math.floor(za / 3600); $('zto').value = Math.ceil(zb / 3600);
+  document.querySelectorAll('[data-z=left],[data-z=right]').forEach(b => b.disabled = full);
+  $('zinfo').textContent = full ? 'Arrastra sobre la gráfica para ampliar un tramo; toca para ver los valores.' : `Viendo de ${hm(za)} a ${hm(zb)}`;
+
+  // Energía del tramo (cada punto es la media de un minuto)
+  const sel = r.points.filter(p => p[0] >= za && p[0] < zb), e = {inv: 0, div: 0, imp: 0, exp: 0};
+  sel.forEach(p => { e.inv += Math.max(0, p[2]); e.div += Math.max(0, p[3]); if (p[1] > 0) e.imp += p[1]; else e.exp -= p[1]; });
+  for (const k in e) e[k] /= 60000;
+  $('ztot').innerHTML = full ? '' : `<div class="k">Entre ${hm(za)} y ${hm(zb)} (aprox.)</div>
+    <table class="kv"><tr><td>Producido</td><td>${kWh(e.inv)}</td></tr><tr><td>A las resistencias</td><td>${kWh(e.div)}</td></tr>
+    <tr><td>Comprado</td><td>${kWh(e.imp)}</td></tr><tr><td>Salido a la red</td><td>${kWh(e.exp)}</td></tr></table>`;
   totals($('dtot'), r.total);
-  if (!pts.length) svgEl('text', {x: w / 2, y: h / 2, 'text-anchor': 'middle'}, svg).textContent = 'Sin datos este día';
+
+  // Interacción: tocar = valores; arrastrar en horizontal = ampliar ese tramo
+  const cur = svgEl('line', {y1: pad.t, y2: h - pad.b, stroke: '#1d2320', 'stroke-dasharray': '3 3', visibility: 'hidden'}, svg);
+  const band = svgEl('rect', {y: pad.t, height: h - pad.t - pad.b, fill: 'rgba(47,125,79,.15)', visibility: 'hidden'}, svg);
+  const tip = $('dtip');
+  const tAt = ev => { const b = svg.getBoundingClientRect(); const x = (ev.clientX - b.left) * w / b.width; return {x, t: za + (x - pad.l) / pw * (zb - za)}; };
+  const show = ev => {
+    const {t} = tAt(ev);
+    if (!sel.length || t < za || t > zb) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); return; }
+    let best = sel[0]; for (const p of sel) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    if (Math.abs(best[0] - t) > 300) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); return; }
+    const x = X(best[0]); cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<b>${hm(best[0])}</b><br><i style="--c:var(--c-inv)"></i>Inversor ${W(best[2])}<br><i style="--c:var(--c-div)"></i>Resistencias ${W(best[3])}<br><i style="--c:var(--c-grid)"></i>Red ${best[1] >= 0 ? 'compra ' + W(best[1]) : 'sale ' + W(-best[1])}`;
+    tip.classList.remove('hide');
+    const b = el.getBoundingClientRect(), px = x * b.width / w, tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(b.width - tw, px + (px > b.width / 2 ? -tw - 10 : 10))) + 'px';
+  };
+  let drag = null;
+  svg.onpointerdown = ev => { drag = {x0: tAt(ev).x, id: ev.pointerId, moved: false}; };
+  svg.onpointermove = ev => {
+    if (drag && ev.pointerId === drag.id) {
+      const x = tAt(ev).x;
+      if (Math.abs(x - drag.x0) > 8) {
+        if (!drag.moved) { drag.moved = true; try { svg.setPointerCapture(ev.pointerId); } catch (e) {} }
+        const a = Math.max(pad.l, Math.min(x, drag.x0)), b = Math.min(w - pad.r, Math.max(x, drag.x0));
+        band.setAttribute('x', a); band.setAttribute('width', b - a); band.setAttribute('visibility', 'visible');
+        tip.classList.add('hide'); return;
+      }
+    }
+    if (ev.pointerType === 'mouse' || drag) show(ev);
+  };
+  svg.onpointerup = ev => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (d.moved) {
+      const x = tAt(ev).x, T = px => za + (px - pad.l) / pw * (zb - za);
+      return setZoom(T(Math.min(x, d.x0)), T(Math.max(x, d.x0)));
+    }
+    show(ev);
+  };
+  svg.onpointercancel = () => { drag = null; band.setAttribute('visibility', 'hidden'); };
+  svg.onpointerleave = ev => { if (ev.pointerType === 'mouse' && !drag) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); } };
+  svg.ondblclick = () => setZoom(0, r.secs);
 }
 
 // Mes y año: barras de energía
@@ -198,7 +301,7 @@ document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
 $('dsel').onchange = loadDay;
 $('msel').onchange = () => loadEnergy('month');
 $('ysel').onchange = () => loadEnergy('year');
-window.addEventListener('resize', () => { if (tab === 'day') loadDay(); if (tab === 'month') loadEnergy('month'); if (tab === 'year') loadEnergy('year'); });
+window.addEventListener('resize', () => { if (tab === 'day') drawDay(); if (tab === 'month') loadEnergy('month'); if (tab === 'year') loadEnergy('year'); });
 
 // ------------------------------------------------------------------ ajustes
 $('newtok').onclick = async () => {
