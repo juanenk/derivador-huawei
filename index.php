@@ -91,7 +91,7 @@ if (!logged_in()) {
 
 // ---------------------------------------------------------------- panel
 page_head('Panel', csrf_token()); ?>
-<nav class="tabs"><button data-t="now" class="on">Ahora</button><button data-t="day">Día</button><button data-t="month">Mes</button><button data-t="year">Año</button><button data-t="cfg">Ajustes</button></nav>
+<nav class="tabs"><button data-t="now" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>Ahora</button><button data-t="day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 5-7 4 5"/><path d="M3 21h18"/></svg>Día</button><button data-t="month"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>Mes</button><button data-t="year"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V8"/></svg>Año</button><button data-t="cfg"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Ajustes</button></nav>
 
 <section id="now">
   <div class="top">
@@ -100,18 +100,28 @@ page_head('Panel', csrf_token()); ?>
     <button id="tog" class="btn sec">...</button>
   </div>
   <p id="err" class="err hide"></p>
-  <div class="grid">
-    <div class="card"><div class="k">Red</div><div class="v" id="grid">-</div><div class="mut" id="gridtxt"></div></div>
-    <div class="card"><div class="k">Producción FV</div><div class="v" id="pv">-</div><div class="mut" id="invtxt"></div></div>
-    <div class="card"><div class="k">A las resistencias</div><div class="v" id="div">-</div><div class="bar"><i id="divb"></i></div></div>
-    <div class="card"><div class="k">Pantalla</div><canvas id="oled" width="128" height="64"></canvas></div>
+  <div class="card hero">
+    <div>
+      <div class="k">Sobrante aprovechado ahora</div>
+      <div class="big" id="div">-</div>
+      <div class="bar"><i id="divb"></i></div>
+      <div class="mut" id="divtxt" style="margin-top:8px"></div>
+    </div>
+    <div><div class="spark" id="spark"></div><div class="legend" id="sleg"></div></div>
+  </div>
+  <div class="metrics">
+    <div class="metric"><div class="k">Producción</div><div class="v" id="pv">-</div><div class="mut" id="invtxt"></div></div>
+    <div class="metric"><div class="k">Red</div><div class="v" id="grid">-</div><div class="mut" id="gridtxt"></div></div>
+    <div class="metric"><div class="k">Aprovechado hoy</div><div class="v" id="tdivb">-</div><div class="mut" id="tdivtxt"></div></div>
+    <div class="metric"><div class="k">Ahorro hoy</div><div class="v goldc" id="save">-</div><div class="mut" id="savetxt"></div></div>
   </div>
   <div class="grid">
     <div class="card"><div class="k">Hoy</div><table class="kv">
       <tr><td>Aprovechado en resistencias</td><td id="tdiv">-</td></tr>
       <tr><td>Comprado a la red</td><td id="timp">-</td></tr>
       <tr><td>Salido a la red</td><td id="texp">-</td></tr>
-      <tr><td>Producido (inversor)</td><td id="tinv">-</td></tr></table></div>
+      <tr><td>Producido (inversor)</td><td id="tinv">-</td></tr></table>
+      <div class="k" style="margin-top:14px">Pantalla de la placa</div><canvas id="oled" width="128" height="64"></canvas></div>
     <div class="card"><div class="k">Fases (+ compra / − vierte)</div><table class="kv" id="phases"></table>
       <div class="k" style="margin-top:10px">Salidas</div><table class="kv" id="outs"></table></div>
     <div class="card"><div class="k">Equipo</div><table class="kv">
@@ -152,6 +162,11 @@ page_head('Panel', csrf_token()); ?>
 
 <section id="cfg" class="hide">
   <div class="card">
+    <div class="k">Precio de la electricidad</div>
+    <p class="mut">Para calcular el ahorro: lo que te cuesta cada kWh que dejas de comprar (con impuestos). Si las resistencias sustituyen gas o gasóleo, pon lo que te costaría ese kWh de calor.</p>
+    <div class="price"><input type="number" id="price" min="0" max="2" step="0.001" placeholder="0,150" aria-label="Euros por kWh"> €/kWh <button class="btn sec" id="psave">Guardar</button> <span id="pricemsg" class="mut"></span></div>
+  </div>
+  <div class="card">
     <div class="k">Clave del equipo</div>
     <p>KoerSolar se identifica con esta clave. Si crees que alguien la conoce, genera otra y ponla en KoerSolar (Configuración → Acceso remoto). Hasta entonces dejará de enviar datos.</p>
     <button class="btn sec" id="newtok">Generar clave nueva</button> <code id="tokout" class="tok"></code>
@@ -176,7 +191,7 @@ function page_head(string $title, string $csrf = ''): void { ?>
 <meta name="robots" content="noindex,nofollow">
 <?php if ($csrf) echo '<meta name="csrf" content="' . h($csrf) . '">'; ?>
 <link rel="icon" href="icon.svg">
-<meta name="theme-color" content="#1d2320">
+<meta name="theme-color" content="#0d110f">
 <link rel="stylesheet" href="app.css?v=<?= filemtime(__DIR__ . '/app.css') ?>">
 </head><body>
 <header><h1><img src="icon.svg" alt=""><span>Koer<b>Solar</b> <small>remoto</small></span></h1></header>

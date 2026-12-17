@@ -7,6 +7,7 @@
 //   POST api.php?a=command        (panel) {"enabled":true|false}
 //   POST api.php?a=token          (panel) nueva clave del equipo
 //   POST api.php?a=password       (panel) cambiar la contraseña
+//   POST api.php?a=price          (panel) {"price":0.15} precio del kWh para calcular el ahorro
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
@@ -28,6 +29,7 @@ switch ($action) {
     case 'command': if ($method === 'POST') { check_csrf(); command(); } break;
     case 'token': if ($method === 'POST') { check_csrf(); regen_token(); } break;
     case 'password': if ($method === 'POST') { check_csrf(); change_password(); } break;
+    case 'price': if ($method === 'POST') { check_csrf(); set_price(); } break;
 }
 json_out(['ok' => false, 'error' => 'Petición no válida'], 400);
 
@@ -142,6 +144,7 @@ function status(): never {
     $now = time();
     $today = (int)strtotime('today');
     $e = sum_energy($today, $today + 86400);
+    $month = sum_energy((int)strtotime(date('Y-m-01 00:00:00')), $today + 86400);
     $cmd = $pdo->prepare('SELECT id, enabled, ts FROM cmd WHERE acked = 0 AND ts > ? ORDER BY id DESC LIMIT 1');
     $cmd->execute([$now - CMD_TTL_S]);
     $pending = $cmd->fetch() ?: null;
@@ -154,6 +157,8 @@ function status(): never {
         'ageS' => $row ? $now - (int)$row['ts'] : null,
         'd' => $row ? json_decode($row['json'], true) : null,
         'today' => ['imp' => $e['imp'], 'exp' => $e['exp'], 'div' => $e['div'], 'inv' => $e['inv']],
+        'month' => ['div' => $month['div']],
+        'price' => (float)(settings()['price'] ?? 0),
         'pending' => $pending ? ['id' => (int)$pending['id'], 'enabled' => (bool)$pending['enabled']] : null,
         'events' => $events,
     ]);
@@ -228,4 +233,14 @@ function change_password(): never {
     $s['password_hash'] = password_hash($new, PASSWORD_DEFAULT);
     save_settings($s);
     json_out(['ok' => true]);
+}
+
+function set_price(): never {
+    $in = json_decode((string)file_get_contents('php://input'), true);
+    $p = $in['price'] ?? null;
+    if (!is_numeric($p) || (float)$p < 0 || (float)$p > 2) json_out(['ok' => false, 'error' => 'Pon un precio entre 0 y 2 €/kWh'], 400);
+    $s = settings();
+    $s['price'] = round((float)$p, 4);
+    save_settings($s);
+    json_out(['ok' => true, 'price' => $s['price']]);
 }
