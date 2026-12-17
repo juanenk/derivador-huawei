@@ -1,0 +1,45 @@
+/* Cielo vivo: los colores de toda la web salen de la hora solar y de la producción (los calcula cielo.js) */
+@property --s1{syntax:'<color>';inherits:true;initial-value:#0d110f}
+@property --s2{syntax:'<color>';inherits:true;initial-value:#0d110f}
+@property --bg{syntax:'<color>';inherits:true;initial-value:#0d110f}
+@property --card{syntax:'<color>';inherits:true;initial-value:#151b17}
+@property --card2{syntax:'<color>';inherits:true;initial-value:#1b231e}
+@property --line{syntax:'<color>';inherits:true;initial-value:#26302a}
+@property --line2{syntax:'<color>';inherits:true;initial-value:#1f2722}
+@property --gold{syntax:'<color>';inherits:true;initial-value:#e8b84a}
+@property --cloud{syntax:'<color>';inherits:true;initial-value:#8b98a3}
+html{background:var(--bg);transition:--s1 2.5s,--s2 2.5s,--bg 2.5s,--card 2.5s,--card2 2.5s,--line 2.5s,--line2 2.5s,--gold 2.5s,--cloud 2.5s}
+html.lapse{transition:none}body{background:none}
+#sky{position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,var(--s1),var(--s2) 270px,var(--bg) 620px)}
+#skys{position:absolute;top:0;left:0;right:0;height:760px;z-index:-1;pointer-events:none;overflow:hidden}
+#skys>*{position:absolute}
+#skys .stars{inset:0;width:100%;height:100%;opacity:0;transition:opacity 2s}
+#skys .stars+.stars{animation:twk 5s ease-in-out infinite alternate}
+#skys .orb{left:0;top:0;width:0;height:0;transition:transform 2.5s cubic-bezier(.3,0,.2,1),opacity 2s}
+.lapse #skys *{transition:none!important}
+.orb i{position:absolute;border-radius:50%;translate:-50% -50%}
+.sun .glow{width:760px;height:760px;background:radial-gradient(circle,color-mix(in srgb,var(--gold) 55%,transparent),color-mix(in srgb,var(--gold) 20%,transparent) 22%,color-mix(in srgb,var(--gold) 6%,transparent) 45%,transparent 68%);transition:opacity 2s,scale 2s}
+.sun .rays{width:420px;height:420px;background:repeating-conic-gradient(color-mix(in srgb,var(--gold) 45%,transparent) 0 4deg,transparent 11deg 19deg,color-mix(in srgb,var(--gold) 28%,transparent) 23deg 25deg,transparent 33deg 40deg);-webkit-mask:radial-gradient(circle,#000 12%,transparent 66%);mask:radial-gradient(circle,#000 12%,transparent 66%);animation:spin 90s linear infinite;transition:opacity 2s}
+.sun .disc{width:54px;height:54px;background:radial-gradient(circle,#fffdf2 30%,#ffe9a8 60%,var(--gold));box-shadow:0 0 26px 6px color-mix(in srgb,var(--gold) 75%,transparent);transition:opacity 2s}
+.moon .glow{width:460px;height:460px;background:radial-gradient(circle,rgba(176,200,255,.34),rgba(140,170,245,.1) 30%,transparent 65%)}
+.moon svg{position:absolute;width:58px;height:58px;translate:-50% -50%;rotate:-18deg}
+#skys .cl{top:0;left:0;opacity:0;background:var(--cloud);transition:opacity 2.5s;-webkit-mask-repeat:repeat-x;mask-repeat:repeat-x}
+#skys .c1{width:calc(100% + 1100px);height:250px;-webkit-mask-size:1100px 100%;mask-size:1100px 100%;--t:-1100px;animation:drift 150s linear infinite}
+#skys .c2{top:30px;width:calc(100% + 720px);height:210px;-webkit-mask-size:720px 100%;mask-size:720px 100%;--t:-720px;animation:drift 70s linear infinite}
+#skys .shoot{top:40px;left:70%;width:130px;height:2px;border-radius:2px;background:linear-gradient(90deg,#fff,transparent);opacity:0;rotate:-28deg}
+.night #skys .shoot{animation:shoot 17s 4s ease-in infinite}
+@keyframes twk{from{filter:opacity(.15)}to{filter:opacity(1)}}
+@keyframes spin{to{rotate:360deg}}
+@keyframes drift{to{transform:translateX(var(--t))}}
+@keyframes shoot{0%,94%{opacity:0;transform:none}95%{opacity:.9}100%{opacity:0;transform:translateX(-420px)}}
+header h1{text-shadow:0 1px 10px rgba(0,0,0,.55)}header h1 small{color:rgba(255,255,255,.7)}header{border-color:rgba(255,255,255,.1)}
+/* Ventana al cielo en la primera pestaña */
+.skybox{position:relative;height:196px;margin:-4px 0 14px;cursor:pointer;text-align:center;-webkit-tap-highlight-color:transparent}
+.skybox svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.skybox path{fill:none;stroke:rgba(255,255,255,.28);stroke-width:1.3;stroke-dasharray:2 6;stroke-linecap:round}
+.skybox line{stroke:rgba(255,255,255,.2)}
+.skybox .t{position:absolute;left:64px;right:64px;bottom:24px;text-shadow:0 1px 12px rgba(0,0,0,.6)}
+.skybox b{display:block;font-size:25px;font-weight:600;letter-spacing:-.5px;line-height:1.15}.skybox .t span{display:block;font-size:13px;color:rgba(255,255,255,.8);margin-top:5px}
+.skybox small{position:absolute;bottom:0;font-size:11.5px;color:rgba(255,255,255,.8);text-shadow:0 0 5px #000,0 0 3px #000;font-variant-numeric:tabular-nums}.skybox small:nth-of-type(1){left:0}.skybox small:nth-of-type(2){right:0}
+@media (max-width:600px){.skybox{height:176px}.skybox b{font-size:20px}.skybox .t{left:56px;right:56px}}
+@media (prefers-reduced-motion:reduce){html,#skys *{transition:none!important;animation:none!important}.skybox{cursor:default}}

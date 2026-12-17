@@ -100,6 +100,7 @@ page_head('Panel', csrf_token()); ?>
     <button id="tog" class="btn sec">...</button>
   </div>
   <p id="err" class="err hide"></p>
+  <div class="skybox" id="skybox" title="Toca para ver un día completo"><svg aria-hidden="true"></svg><div class="t"><b></b><span></span></div><small></small><small></small></div>
   <div class="card hero">
     <div>
       <div class="k">Sobrante aprovechado ahora</div>
@@ -180,6 +181,7 @@ page_head('Panel', csrf_token()); ?>
   </div>
   <p><a href="?salir=1">Cerrar sesión</a></p>
 </section>
+<script src="cielo.js?v=<?= filemtime(__DIR__ . '/cielo.js') ?>"></script>
 <script src="app.js?v=<?= filemtime(__DIR__ . '/app.js') ?>"></script>
 <?php page_foot();
 
@@ -193,6 +195,7 @@ function page_head(string $title, string $csrf = ''): void { ?>
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#0d110f">
 <link rel="stylesheet" href="app.css?v=<?= filemtime(__DIR__ . '/app.css') ?>">
+<link rel="stylesheet" href="cielo.css?v=<?= filemtime(__DIR__ . '/cielo.css') ?>">
 </head><body>
 <header><h1><img src="icon.svg" alt=""><span>Koer<b>Solar</b> <small>remoto</small></span></h1></header>
 <main>

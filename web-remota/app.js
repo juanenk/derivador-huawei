@@ -104,6 +104,7 @@ async function refresh() {
   if (pend) { tog.textContent = 'Enviando: ' + (pend.enabled ? 'activar' : 'desactivar') + '…'; tog.disabled = true; }
   else { tog.textContent = d.enabled ? 'Desactivar control' : 'Activar control'; tog.className = 'btn sec'; tog.disabled = !s.online; }
 
+  Sky.set({ok: s.online && d.dataOk, pv: d.pvInputW, inv: d.inverterW, grid: d.gridImportW, peak: d.inverterMaxW});
   $('grid').textContent = d.dataOk ? W(Math.abs(d.gridImportW)) : '-';
   $('gridtxt').textContent = !d.dataOk ? '' : d.gridImportW > 20 ? 'comprando' : d.gridImportW < -20 ? 'saliendo a la red' : 'sin comprar';
   $('grid').className = 'v ' + (!d.dataOk ? '' : d.gridImportW > 20 ? 'badc' : 'good');
