@@ -5,6 +5,8 @@ const CSRF = document.querySelector('meta[name=csrf]').content;
 const nf = (v, d = 0) => Number(v).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const W = w => Math.abs(w) >= 1000 ? nf(w / 1000, 2) + ' kW' : nf(w) + ' W';
 const kWh = v => nf(v, 2) + ' kWh';
+const eur = v => nf(v, 2) + ' €';
+let price = 0;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const fmtTime = ts => new Date(ts * 1000).toLocaleString('es-ES', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
 const dur = s => s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? nf(s / 3600, 1) + ' h' : nf(s / 86400, 1) + ' días';
@@ -49,15 +51,25 @@ async function refresh() {
   const pend = s.pending;
   const tog = $('tog');
   if (pend) { tog.textContent = 'Enviando: ' + (pend.enabled ? 'activar' : 'desactivar') + '…'; tog.disabled = true; }
-  else { tog.textContent = d.enabled ? 'Desactivar control' : 'Activar control'; tog.className = 'btn ' + (d.enabled ? 'sec' : ''); tog.disabled = !s.online; }
+  else { tog.textContent = d.enabled ? 'Desactivar control' : 'Activar control'; tog.className = 'btn sec'; tog.disabled = !s.online; }
 
   $('grid').textContent = d.dataOk ? W(Math.abs(d.gridImportW)) : '-';
-  $('gridtxt').textContent = !d.dataOk ? '' : d.gridImportW > 20 ? 'comprando' : d.gridImportW < -20 ? 'saliendo a la red' : 'equilibrado';
-  $('grid').style.color = d.dataOk && d.gridImportW > 20 ? 'var(--bad)' : '';
+  $('gridtxt').textContent = !d.dataOk ? '' : d.gridImportW > 20 ? 'comprando' : d.gridImportW < -20 ? 'saliendo a la red' : 'sin comprar';
+  $('grid').className = 'v ' + (!d.dataOk ? '' : d.gridImportW > 20 ? 'badc' : 'good');
   $('pv').textContent = d.dataOk ? W(d.pvInputW) : '-';
   $('invtxt').textContent = d.dataOk ? 'inversor: ' + W(d.inverterW) : '';
-  $('div').textContent = W(d.divertedW);
-  $('divb').style.width = (d.capacityW > 0 ? Math.min(100, 100 * d.divertedW / d.capacityW) : 0) + '%';
+  const big = Math.abs(d.divertedW) >= 1000 ? [nf(d.divertedW / 1000, 2), 'kW'] : [nf(d.divertedW), 'W'];
+  $('div').innerHTML = esc(big[0]) + '<small>' + big[1] + '</small>';
+  const pct = d.capacityW > 0 ? Math.min(100, 100 * d.divertedW / d.capacityW) : 0;
+  $('divb').style.width = pct + '%';
+  $('divtxt').textContent = d.capacityW > 0 ? `${nf(pct)} % de ${W(d.capacityW)} en resistencias` : 'Sin resistencias configuradas';
+  $('tdivb').textContent = kWh(s.today.div);
+  $('tdivtxt').textContent = 'producido ' + kWh(s.today.inv);
+  price = s.price || 0;
+  if (document.activeElement !== $('price')) $('price').value = price ? price : '';
+  if (price > 0) { $('save').textContent = eur(s.today.div * price); $('savetxt').textContent = 'este mes ' + eur(s.month.div * price); }
+  else { $('save').textContent = '-'; $('savetxt').innerHTML = '<a href="#" id="gocfg">pon el precio en Ajustes</a>'; $('gocfg').onclick = e => { e.preventDefault(); document.querySelector('[data-t=cfg]').click(); }; }
+  if (!spark.t || Date.now() - spark.t > 60000) loadSpark();
 
   $('tdiv').textContent = kWh(s.today.div); $('timp').textContent = kWh(s.today.imp);
   $('texp').textContent = kWh(s.today.exp); $('tinv').textContent = kWh(s.today.inv);
@@ -95,6 +107,38 @@ function drawOled(b64) {
   cx.putImageData(im, 0, 0);
 }
 
+// Mini gráfica de las últimas 3 horas
+const spark = {t: 0};
+async function loadSpark() {
+  spark.t = Date.now();
+  let r; try { r = await api('day&d=' + new Date().toLocaleDateString('sv-SE')); } catch (e) { return; }
+  const el = $('spark'); el.innerHTML = '';
+  const w = el.clientWidth || 400, h = el.clientHeight || 120, pad = {l: 4, r: 4, t: 8, b: 16};
+  const svg = svgEl('svg', {viewBox: `0 0 ${w} ${h}`}, el);
+  const now = (Date.now() - new Date().setHours(0, 0, 0, 0)) / 1000, za = Math.max(0, now - 3 * 3600), zb = Math.max(now, za + 3600);
+  const pts = r.points.filter(p => p[0] >= za);
+  let ymax = 0.5, ymin = 0;
+  pts.forEach(p => { ymax = Math.max(ymax, p[1] / 1000, p[2] / 1000, p[3] / 1000); ymin = Math.min(ymin, p[1] / 1000); });
+  const X = t => pad.l + (w - pad.l - pad.r) * (t - za) / (zb - za), Y = v => pad.t + (h - pad.t - pad.b) * (ymax - v) / (ymax - ymin);
+  svgEl('line', {x1: pad.l, x2: w - pad.r, y1: Y(0), y2: Y(0), stroke: 'var(--line)'}, svg);
+  for (let t = Math.ceil(za / 3600) * 3600; t <= zb; t += 3600) svgEl('text', {x: X(t), y: h - 2, 'text-anchor': 'middle'}, svg).textContent = (t / 3600 % 24) + 'h';
+  [[2, '--c-inv'], [3, '--c-div'], [1, '--c-grid']].forEach(([i, c]) => {
+    let d = '', prev = -1e9;
+    pts.forEach(p => { d += (p[0] - prev > 180 ? 'M' : 'L') + X(p[0]).toFixed(1) + ',' + Y(p[i] / 1000).toFixed(1); prev = p[0]; });
+    svgEl('path', {d, fill: 'none', stroke: `var(${c})`, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+  });
+  if (!pts.length) svgEl('text', {x: w / 2, y: h / 2, 'text-anchor': 'middle'}, svg).textContent = 'Sin datos en las últimas 3 h';
+  legend($('sleg'), [['Producción', '--c-inv'], ['Resistencias', '--c-div'], ['Red', '--c-grid']]);
+}
+
+$('psave').onclick = async () => {
+  const v = parseFloat(String($('price').value).replace(',', '.'));
+  const r = await api('price', {price: isNaN(v) ? -1 : v});
+  $('pricemsg').textContent = r.ok ? 'Guardado.' : (r.error || 'Error');
+  $('pricemsg').className = r.ok ? 'mut' : 'err';
+  if (r.ok) refresh();
+};
+
 $('tog').onclick = async () => {
   if (!last || !last.d) return;
   const en = !last.d.enabled;
@@ -121,7 +165,7 @@ function axes(svg, w, h, pad, ymin, ymax, unit) {
   const step = niceMax((ymax - ymin) / 5), dec = step % 1 ? 1 : 0;
   for (let v = Math.ceil(ymin / step - 1e-9) * step; v <= ymax + 1e-9; v += step) {
     const y = pad.t + (h - pad.t - pad.b) * (ymax - v) / (ymax - ymin), z = Math.abs(v) < 1e-9;
-    svgEl('line', {x1: pad.l, x2: w - pad.r, y1: y, y2: y, stroke: z ? '#9aa39d' : '#e1e4df'}, svg);
+    svgEl('line', {x1: pad.l, x2: w - pad.r, y1: y, y2: y, stroke: z ? 'var(--mut)' : 'var(--line)'}, svg);
     svgEl('text', {x: pad.l - 6, y: y + 4, 'text-anchor': 'end'}, svg).textContent = nf(z ? 0 : v, dec);
   }
   svgEl('text', {x: pad.l - 6, y: pad.t - 8, 'text-anchor': 'end'}, svg).textContent = unit;
@@ -184,7 +228,7 @@ function drawDay() {
   // Marcas de hora: un paso que deje ~60 px entre etiquetas
   const span = zb - za, step = [600, 900, 1800, 3600, 7200, 10800, 21600].find(s => pw / (span / s) >= (narrow ? 48 : 60)) || 21600;
   for (let t = Math.ceil(za / step) * step; t <= zb; t += step) {
-    svgEl('line', {x1: X(t), x2: X(t), y1: pad.t, y2: h - pad.b, stroke: '#eef0ec'}, svg);
+    svgEl('line', {x1: X(t), x2: X(t), y1: pad.t, y2: h - pad.b, stroke: 'var(--line2)'}, svg);
     svgEl('text', {x: X(t), y: h - 6, 'text-anchor': 'middle'}, svg).textContent = t % 3600 ? hm(t) : (t / 3600) + 'h';
   }
   const clip = svgEl('clipPath', {id: 'dclip'}, svgEl('defs', {}, svg));
@@ -214,8 +258,8 @@ function drawDay() {
   totals($('dtot'), r.total);
 
   // Interacción: tocar = valores; arrastrar en horizontal = ampliar ese tramo
-  const cur = svgEl('line', {y1: pad.t, y2: h - pad.b, stroke: '#1d2320', 'stroke-dasharray': '3 3', visibility: 'hidden'}, svg);
-  const band = svgEl('rect', {y: pad.t, height: h - pad.t - pad.b, fill: 'rgba(47,125,79,.15)', visibility: 'hidden'}, svg);
+  const cur = svgEl('line', {y1: pad.t, y2: h - pad.b, stroke: 'var(--ink)', 'stroke-dasharray': '3 3', visibility: 'hidden'}, svg);
+  const band = svgEl('rect', {y: pad.t, height: h - pad.t - pad.b, fill: 'rgba(232,184,74,.15)', visibility: 'hidden'}, svg);
   const tip = $('dtip');
   const tAt = ev => { const b = svg.getBoundingClientRect(); const x = (ev.clientX - b.left) * w / b.width; return {x, t: za + (x - pad.l) / pw * (zb - za)}; };
   const show = ev => {
@@ -288,6 +332,7 @@ function totals(el, t) {
     <tr><td>Aprovechado en resistencias</td><td>${kWh(t.div)}</td></tr>
     <tr><td>Comprado a la red</td><td>${kWh(t.imp)}</td></tr>
     <tr><td>Salido a la red (no se paga)</td><td>${kWh(t.exp)}</td></tr>`;
+  if (price > 0) h += `<tr><td>Ahorro por lo aprovechado</td><td class="goldc">${eur(t.div * price)}</td></tr>`;
   if (t.phHours > 0) h += `<tr><td>Comprado si el contador no sumara las fases<br><span class="mut">medido durante ${nf(t.phHours, 1)} h</span></td><td>${kWh(t.phimp)}</td></tr>`;
   el.innerHTML = h;
 }
@@ -301,7 +346,7 @@ document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
 $('dsel').onchange = loadDay;
 $('msel').onchange = () => loadEnergy('month');
 $('ysel').onchange = () => loadEnergy('year');
-window.addEventListener('resize', () => { if (tab === 'day') drawDay(); if (tab === 'month') loadEnergy('month'); if (tab === 'year') loadEnergy('year'); });
+window.addEventListener('resize', () => { if (tab === 'now') loadSpark(); if (tab === 'day') drawDay(); if (tab === 'month') loadEnergy('month'); if (tab === 'year') loadEnergy('year'); });
 
 // ------------------------------------------------------------------ ajustes
 $('newtok').onclick = async () => {
