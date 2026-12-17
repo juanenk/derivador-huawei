@@ -19,16 +19,67 @@ async function api(q, body) {
 }
 
 // ------------------------------------------------------------------ pestañas
+// Transiciones: indicador que se estira hasta la pestaña, salida y entrada en la dirección del cambio y destello dorado
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), EASE = 'cubic-bezier(.16,1,.3,1)';
+const nav = document.querySelector('.tabs'), tabBtns = [...nav.querySelectorAll('button')];
+const ind = nav.insertBefore(document.createElement('i'), nav.firstChild); ind.className = 'ind';
+const fxEl = document.body.appendChild(document.createElement('div')); fxEl.className = 'beam'; fxEl.innerHTML = '<i></i>';
+const anim = (el, kf, o) => !calm.matches && el.animate ? el.animate(kf, {easing: EASE, ...o}) : null;
+const stop = el => el.getAnimations && el.getAnimations().forEach(a => a.cancel());
+function moveInd(slide) {
+  const b = nav.querySelector('.on'), n = nav.getBoundingClientRect(), from = ind.getBoundingClientRect();
+  const x0 = from.left - n.left - nav.clientLeft, w0 = from.width, x1 = b.offsetLeft, w1 = b.offsetWidth;
+  stop(ind);
+  ind.style.left = x1 + 'px'; ind.style.width = w1 + 'px';
+  if (!slide || !w0) return;
+  const l = Math.min(x0, x1), r = Math.max(x0 + w0, x1 + w1);
+  anim(ind, [{left: x0 + 'px', width: w0 + 'px', easing: 'cubic-bezier(.5,0,.6,1)'},
+    {left: l + 'px', width: r - l + 'px', offset: .35, easing: 'cubic-bezier(.3,1.5,.5,1)'},
+    {left: x1 + 'px', width: w1 + 'px'}], {duration: 520, easing: 'linear'});
+}
+// Las tarjetas entran en cascada
+function cascade(box, dir) {
+  const items = [...box.children].flatMap(c => c.matches('.grid,.metrics,form') ? [...c.children] : [c]);
+  items.forEach((el, i) => { stop(el); anim(el, [{opacity: 0, transform: `translate(${dir * 56}px,${dir ? 10 : 26}px) scale(.95)`}, {opacity: 1, transform: 'none'}],
+    {duration: 620, delay: (dir ? 90 : 0) + Math.min(i, 9) * 45, fill: 'backwards'}); });
+}
+// Las gráficas se dibujan de izquierda a derecha
+const reveal = el => { stop(el); anim(el, [{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 0 0 0)'}], {duration: 1000, delay: 120, fill: 'backwards', easing: 'cubic-bezier(.5,0,.2,1)'}); };
+function endLeave(s) { stop(s); s.classList.remove('leaving'); s.style.top = ''; }
+function switchTab(b) {
+  const old = nav.querySelector('.on'), out = $(old.dataset.t), inn = $(b.dataset.t), dir = Math.sign(tabBtns.indexOf(b) - tabBtns.indexOf(old));
+  if (!dir) return;
+  document.querySelectorAll('.leaving').forEach(s => { endLeave(s); s.classList.add('hide'); });
+  const top = out.offsetTop - scrollY;
+  old.classList.remove('on'); b.classList.add('on');
+  out.classList.add('hide'); inn.classList.remove('hide');
+  scrollTo(0, 0);
+  moveInd(true);
+  if (calm.matches || !out.animate) return;
+  // La que sale se queda flotando encima mientras se desvanece: la nueva ya ocupa su sitio
+  out.style.top = top + 'px'; out.classList.remove('hide'); out.classList.add('leaving');
+  const a = anim(out, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: `translateX(${-dir * 70}px) scale(.97)`}], {duration: 240, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards'});
+  a.onfinish = () => { out.classList.add('hide'); endLeave(out); };
+  cascade(inn, dir);
+  const g = fxEl.firstChild; stop(g);
+  anim(g, [{transform: `translateX(${dir > 0 ? 260 : -120}%) skewX(-14deg)`, opacity: 0}, {opacity: 1, offset: .3}, {opacity: 1, offset: .6},
+    {transform: `translateX(${dir > 0 ? -120 : 260}%) skewX(-14deg)`, opacity: 0}], {duration: 850, easing: 'cubic-bezier(.4,0,.3,1)'});
+  const ic = b.querySelector('svg');
+  if (ic) anim(ic, [{transform: 'none'}, {transform: 'translateY(-5px) scale(1.25) rotate(' + dir * 10 + 'deg)', offset: .35}, {transform: 'none'}], {duration: 520, easing: 'ease-out'});
+}
+window.ResizeObserver ? new ResizeObserver(() => moveInd(false)).observe(nav) : addEventListener('resize', () => moveInd(false));
+moveInd(false);
+
 let tab = 'now';
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('main > section').forEach(s => s.classList.toggle('hide', s.id !== b.dataset.t));
+tabBtns.forEach(b => b.onclick = () => {
+  switchTab(b);
   tab = b.dataset.t;
-  if (tab === 'now') refresh();
+  if (tab === 'now') { refresh(); reveal($('spark')); }
   if (tab === 'day') loadDay();
   if (tab === 'month') loadEnergy('month');
   if (tab === 'year') loadEnergy('year');
 });
+cascade($('now'), 0);
 
 // ------------------------------------------------------------------ ahora
 let last = null;
@@ -181,6 +232,7 @@ async function loadDay() {
   if (!dsel.value) dsel.value = new Date().toLocaleDateString('sv-SE');
   dayR = await api('day&d=' + dsel.value);
   drawDay();
+  reveal($('dchart'));
 }
 
 function setZoom(a, b) {
@@ -302,7 +354,7 @@ function drawDay() {
 }
 
 // Mes y año: barras de energía
-async function loadEnergy(p) {
+async function loadEnergy(p, still) {
   const sel = p === 'month' ? $('msel') : $('ysel');
   if (!sel.value) sel.value = p === 'month' ? new Date().toLocaleDateString('sv-SE').slice(0, 7) : new Date().getFullYear();
   const r = await api(`energy&p=${p}&d=${sel.value}`);
@@ -319,6 +371,7 @@ async function loadEnergy(p) {
     ser.forEach(([k, c], j) => {
       const y = Y(x[k]);
       const rect = svgEl('rect', {x: x0 + j * bw, y, width: bw - 0.5, height: Math.max(0, Y(0) - y), fill: `var(${c})`, rx: 1}, svg);
+      if (!still) { rect.style.transformBox = 'fill-box'; rect.style.transformOrigin = 'bottom'; anim(rect, [{transform: 'scaleY(0)'}, {transform: 'none'}], {duration: 700, delay: 120 + i * 400 / r.rows.length + j * 30, fill: 'backwards'}); }
       svgEl('title', {}, rect).textContent = `${x.label}: ${nf(x[k], 2)} kWh`;
     });
     if (r.rows.length <= 12 || i % 2 === 0) svgEl('text', {x: x0 + slot * 0.4, y: h - 6, 'text-anchor': 'middle'}, svg).textContent = x.label;
@@ -346,7 +399,7 @@ document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
 $('dsel').onchange = loadDay;
 $('msel').onchange = () => loadEnergy('month');
 $('ysel').onchange = () => loadEnergy('year');
-window.addEventListener('resize', () => { if (tab === 'now') loadSpark(); if (tab === 'day') drawDay(); if (tab === 'month') loadEnergy('month'); if (tab === 'year') loadEnergy('year'); });
+window.addEventListener('resize', () => { if (tab === 'now') loadSpark(); if (tab === 'day') drawDay(); if (tab === 'month') loadEnergy('month', true); if (tab === 'year') loadEnergy('year', true); });
 
 // ------------------------------------------------------------------ ajustes
 $('newtok').onclick = async () => {

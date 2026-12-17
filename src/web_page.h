@@ -47,11 +47,20 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:-1px}input
 .save{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line2)}
 table{width:100%;border-collapse:collapse}td{padding:7px 0;border-bottom:1px solid var(--line2)}tr:last-child td{border-bottom:0}td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .on1{color:var(--acc);font-weight:600}
+/* Transiciones entre pestañas */
+html{scrollbar-gutter:stable}main{position:relative;overflow-x:clip}
+nav{position:relative}nav button{position:relative;z-index:1;transition:color .3s}nav button.on{background:none}
+nav .ind{position:absolute;top:4px;bottom:4px;left:0;width:0;border-radius:9px;background:linear-gradient(180deg,rgba(232,184,74,.2),rgba(232,184,74,.07));box-shadow:inset 0 0 0 1px rgba(232,184,74,.32),0 0 18px rgba(232,184,74,.16)}
+.leaving{position:absolute;left:16px;right:16px;z-index:2;pointer-events:none}
+.beam{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:4}
+.beam i{position:absolute;top:-10%;bottom:-10%;left:0;width:45%;opacity:0;background:linear-gradient(90deg,transparent,rgba(232,184,74,.05) 25%,rgba(255,222,140,.2) 50%,rgba(232,184,74,.05) 75%,transparent)}
 @media (max-width:760px){.hero{grid-template-columns:1fr;gap:10px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:600px){main{padding:10px 10px 84px}.card{padding:13px;border-radius:14px}.big{font-size:44px}header h1 small{display:none}
  label{grid-template-columns:1fr;gap:6px}.save{bottom:62px}
  nav{position:fixed;left:0;right:0;bottom:0;z-index:5;border-radius:0;border:0;border-top:1px solid var(--line);background:rgba(13,17,15,.96);padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around}
- nav button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 8px;font-size:11px;flex:1}nav button.on{background:none}
+ nav button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 8px;font-size:11px;flex:1}
+ .leaving{left:10px;right:10px}
+  nav .ind{top:-1px;bottom:0;border-radius:0 0 14px 14px;background:linear-gradient(180deg,rgba(232,184,74,.26),transparent 80%);box-shadow:inset 0 2px 0 var(--gold)}
  nav svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}}
 </style></head><body>
 <header><h1><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#151b17"/><g stroke="#e8b84a" stroke-width="4" stroke-linecap="round"><path d="M32 6v7M32 51v7M6 32h7M51 32h7M13.6 13.6l5 5M45.4 45.4l5 5M13.6 50.4l5-5M45.4 18.6l5-5"/></g><circle cx="32" cy="32" r="14" fill="#e8b84a"/><path d="M35 21l-9 13h6l-3 10 9-13h-6z" fill="#151b17"/></svg><span>Koer<b>Solar</b> <small>local</small></span></h1>
@@ -91,8 +100,57 @@ table{width:100%;border-collapse:collapse}td{padding:7px 0;border-bottom:1px sol
 </main>
 <script>
 const $=id=>document.getElementById(id);const W=v=>v==null?'-':(Math.abs(v)>=1000?(v/1000).toFixed(2).replace('.',',')+'<small>kW</small>':Math.round(v)+'<small>W</small>');
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));
- ['st','cf','mn'].forEach(s=>$(s).classList.toggle('hide',s!=b.dataset.t));if(b.dataset.t=='cf')loadCfg();if(b.dataset.t=='st')spark();});
+// Transiciones: indicador que se estira hasta la pestaña, salida y entrada en la dirección del cambio y destello dorado
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), EASE = 'cubic-bezier(.16,1,.3,1)';
+const nav = document.querySelector('nav'), tabBtns = [...nav.querySelectorAll('button')];
+const ind = nav.insertBefore(document.createElement('i'), nav.firstChild); ind.className = 'ind';
+const fxEl = document.body.appendChild(document.createElement('div')); fxEl.className = 'beam'; fxEl.innerHTML = '<i></i>';
+const anim = (el, kf, o) => !calm.matches && el.animate ? el.animate(kf, {easing: EASE, ...o}) : null;
+const stop = el => el.getAnimations && el.getAnimations().forEach(a => a.cancel());
+function moveInd(slide) {
+  const b = nav.querySelector('.on'), n = nav.getBoundingClientRect(), from = ind.getBoundingClientRect();
+  const x0 = from.left - n.left - nav.clientLeft, w0 = from.width, x1 = b.offsetLeft, w1 = b.offsetWidth;
+  stop(ind);
+  ind.style.left = x1 + 'px'; ind.style.width = w1 + 'px';
+  if (!slide || !w0) return;
+  const l = Math.min(x0, x1), r = Math.max(x0 + w0, x1 + w1);
+  anim(ind, [{left: x0 + 'px', width: w0 + 'px', easing: 'cubic-bezier(.5,0,.6,1)'},
+    {left: l + 'px', width: r - l + 'px', offset: .35, easing: 'cubic-bezier(.3,1.5,.5,1)'},
+    {left: x1 + 'px', width: w1 + 'px'}], {duration: 520, easing: 'linear'});
+}
+// Las tarjetas entran en cascada
+function cascade(box, dir) {
+  const items = [...box.children].flatMap(c => c.matches('.grid,.metrics,form') ? [...c.children] : [c]);
+  items.forEach((el, i) => { stop(el); anim(el, [{opacity: 0, transform: `translate(${dir * 56}px,${dir ? 10 : 26}px) scale(.95)`}, {opacity: 1, transform: 'none'}],
+    {duration: 620, delay: (dir ? 90 : 0) + Math.min(i, 9) * 45, fill: 'backwards'}); });
+}
+// Las gráficas se dibujan de izquierda a derecha
+const reveal = el => { stop(el); anim(el, [{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 0 0 0)'}], {duration: 1000, delay: 120, fill: 'backwards', easing: 'cubic-bezier(.5,0,.2,1)'}); };
+function endLeave(s) { stop(s); s.classList.remove('leaving'); s.style.top = ''; }
+function switchTab(b) {
+  const old = nav.querySelector('.on'), out = $(old.dataset.t), inn = $(b.dataset.t), dir = Math.sign(tabBtns.indexOf(b) - tabBtns.indexOf(old));
+  if (!dir) return;
+  document.querySelectorAll('.leaving').forEach(s => { endLeave(s); s.classList.add('hide'); });
+  const top = out.offsetTop - scrollY;
+  old.classList.remove('on'); b.classList.add('on');
+  out.classList.add('hide'); inn.classList.remove('hide');
+  scrollTo(0, 0);
+  moveInd(true);
+  if (calm.matches || !out.animate) return;
+  // La que sale se queda flotando encima mientras se desvanece: la nueva ya ocupa su sitio
+  out.style.top = top + 'px'; out.classList.remove('hide'); out.classList.add('leaving');
+  const a = anim(out, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: `translateX(${-dir * 70}px) scale(.97)`}], {duration: 240, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards'});
+  a.onfinish = () => { out.classList.add('hide'); endLeave(out); };
+  cascade(inn, dir);
+  const g = fxEl.firstChild; stop(g);
+  anim(g, [{transform: `translateX(${dir > 0 ? 260 : -120}%) skewX(-14deg)`, opacity: 0}, {opacity: 1, offset: .3}, {opacity: 1, offset: .6},
+    {transform: `translateX(${dir > 0 ? -120 : 260}%) skewX(-14deg)`, opacity: 0}], {duration: 850, easing: 'cubic-bezier(.4,0,.3,1)'});
+  const ic = b.querySelector('svg');
+  if (ic) anim(ic, [{transform: 'none'}, {transform: 'translateY(-5px) scale(1.25) rotate(' + dir * 10 + 'deg)', offset: .35}, {transform: 'none'}], {duration: 520, easing: 'ease-out'});
+}
+window.ResizeObserver ? new ResizeObserver(() => moveInd(false)).observe(nav) : addEventListener('resize', () => moveInd(false));
+moveInd(false);
+tabBtns.forEach(b=>b.onclick=()=>{switchTab(b);if(b.dataset.t=='cf')loadCfg();if(b.dataset.t=='st'){spark();reveal($('spark'));}});cascade($('st'),0);
 const post=(u,o)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(r=>r.json());
 let en=true;const H=[];
 function spark(){const el=$('spark');if(!el.offsetWidth)return;const w=el.offsetWidth,h=el.offsetHeight,p=4;
@@ -157,7 +215,7 @@ async function loadCfg(){cfg=await (await fetch('/api/config')).json();let h='';
   else if(ty=='sec')inp=`<input type=number step=1 min=0 data-p="${p}" data-t="sec" value="${v==null?'':Math.round(v/1000)}">`;
   else inp=`<input type="${ty=='p'?'password':(ty=='n'?'number':'text')}" step="any" data-p="${p}" data-t="${ty}" value="${v??''}">`;
   h+=`<label><span>${l}</span>${inp}</label>`;});h+='</fieldset>';});
- $('f').innerHTML=h;
+ const first=!$('f').children.length;$('f').innerHTML=h;if(first)cascade($('f'),1);
  document.querySelectorAll('#f select[data-p$=".kind"]').forEach(sel=>sel.onchange=()=>{const r=sel.dataset.p.replace('kind','');
   ['onDelayMs','offDelayMs','minOnMs','minOffMs'].forEach((k,j)=>{const e=document.querySelector(`#f [data-p="${r+k}"]`);if(e)e.value=KDEF[sel.value][j];});});}
 $('save').onclick=async()=>{const o={};document.querySelectorAll('#f input,#f select').forEach(i=>{const t=i.dataset.t;const v=i.value;

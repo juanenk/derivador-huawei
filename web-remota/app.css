@@ -74,6 +74,14 @@ code.tok{font-size:15px}
 #zinfo{margin-top:6px}#ztot{margin-top:12px}
 .price{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.price input{width:120px}
 
+/* Transiciones entre pestañas */
+html{scrollbar-gutter:stable}main{position:relative;overflow-x:clip}
+.tabs{position:relative}.tabs button{position:relative;z-index:1;transition:color .3s}.tabs button.on{background:none}
+.tabs .ind{position:absolute;top:4px;bottom:4px;left:0;width:0;border-radius:9px;background:linear-gradient(180deg,rgba(232,184,74,.2),rgba(232,184,74,.07));box-shadow:inset 0 0 0 1px rgba(232,184,74,.32),0 0 18px rgba(232,184,74,.16)}
+.leaving{position:absolute;left:16px;right:16px;z-index:2;pointer-events:none}
+.beam{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:4}
+.beam i{position:absolute;top:-10%;bottom:-10%;left:0;width:45%;opacity:0;background:linear-gradient(90deg,transparent,rgba(232,184,74,.05) 25%,rgba(255,222,140,.2) 50%,rgba(232,184,74,.05) 75%,transparent)}
+
 @media (max-width:760px){
   .hero{grid-template-columns:1fr;gap:10px}
   .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -87,6 +95,7 @@ code.tok{font-size:15px}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;width:auto;margin:0;border-radius:0;border:0;border-top:1px solid var(--line);
     background:rgba(13,17,15,.96);padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around}
   .tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 8px;font-size:11px;flex:1}
-  .tabs button.on{background:none}
+  .leaving{left:10px;right:10px}
+  .tabs .ind{top:-1px;bottom:0;border-radius:0 0 14px 14px;background:linear-gradient(180deg,rgba(232,184,74,.26),transparent 80%);box-shadow:inset 0 2px 0 var(--gold)}
   .tabs svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 }
