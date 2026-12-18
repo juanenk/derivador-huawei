@@ -36,9 +36,10 @@ extern ManualCmd gManual;       // protegido por gLock
 extern volatile uint32_t gCfgVersion;
 extern SemaphoreHandle_t gLock;
 
+// Recursivo: la misma tarea puede tomarlo dos veces (p. ej. statusToJson con el cerrojo ya puesto)
 struct Lock {
-  Lock() { xSemaphoreTake(gLock, portMAX_DELAY); }
-  ~Lock() { xSemaphoreGive(gLock); }
+  Lock() { xSemaphoreTakeRecursive(gLock, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGiveRecursive(gLock); }
 };
 
 void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o);

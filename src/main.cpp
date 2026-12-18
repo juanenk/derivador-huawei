@@ -545,7 +545,7 @@ static void displayLoop(uint32_t now) {
 void setup() {
   // Lo primero: leer la configuración (rápido) para saber qué nivel es "apagado"
   // y dejar todas las salidas apagadas. Hasta aquí los GPIO están como entradas.
-  gLock = xSemaphoreCreateMutex();
+  gLock = xSemaphoreCreateRecursiveMutex();
   bool hadConfig = configLoad(gCfg);
   relayActiveHigh = gCfg.relayActiveHigh;
   for (int i = 0; i < NUM_RELAYS; i++) { writeRelay(i, false); pinMode(RELAY_PINS[i], OUTPUT); writeRelay(i, false); }
