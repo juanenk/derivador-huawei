@@ -52,23 +52,17 @@ function ingest(array $s): never {
     $p = $prev ? json_decode($prev['json'], true) : null;
     $dt = $prev ? $now - (int)$prev['ts'] : 0;
 
-    // Energía: se integra con la potencia de la muestra anterior durante el tiempo transcurrido
+    // Lo comprado fase a fase se integra con cada muestra; el resto de la energía sale de las
+    // medias por minuto (rebuild_hour, más abajo)
     if ($p && $dt > 0 && $dt <= 120) {
-        $h = hour_start((int)$prev['ts']);
-        $okData = !empty($p['dataOk']);
-        $grid = $okData ? (float)($p['gridImportW'] ?? 0) : 0.0;
-        $inv = $okData ? (float)($p['inverterW'] ?? 0) : 0.0;
-        $div = (float)($p['divertedW'] ?? 0);
         $phimp = 0.0; $phs = 0;
-        if ($okData && isset($p['phaseImportW']) && is_array($p['phaseImportW'])) {
+        if (!empty($p['dataOk']) && isset($p['phaseImportW']) && is_array($p['phaseImportW'])) {
             foreach ($p['phaseImportW'] as $w) $phimp += max(0.0, (float)$w);
             $phs = $dt;
         }
-        $k = $dt / 3600.0;
-        $pdo->prepare('INSERT INTO hourly (ts, imp, exp, div, inv, phimp, phsecs, secs) VALUES (?,?,?,?,?,?,?,?)
-            ON CONFLICT(ts) DO UPDATE SET imp = imp + excluded.imp, exp = exp + excluded.exp, div = div + excluded.div,
-            inv = inv + excluded.inv, phimp = phimp + excluded.phimp, phsecs = phsecs + excluded.phsecs, secs = secs + excluded.secs')
-            ->execute([$h, max(0, $grid) * $k, max(0, -$grid) * $k, $div * $k, max(0, $inv) * $k, $phimp * $k, $phs, $dt]);
+        $pdo->prepare('INSERT INTO hourly (ts, phimp, phsecs, secs) VALUES (?,?,?,?)
+            ON CONFLICT(ts) DO UPDATE SET phimp = phimp + excluded.phimp, phsecs = phsecs + excluded.phsecs, secs = secs + excluded.secs')
+            ->execute([hour_start((int)$prev['ts']), $phimp * $dt / 3600, $phs, $dt]);
     }
     if ($prev && $dt > 120) {
         add_event('KoerSolar vuelve a conectar tras ' . human_secs($dt) . ' sin datos', $now);
@@ -88,6 +82,9 @@ function ingest(array $s): never {
                 (float)($d['divertedW'] ?? 0), (float)($d['pvInputW'] ?? 0), $ph ? 1 : 0,
                 $ph[0] ?? 0, $ph[1] ?? 0, $ph[2] ?? 0]);
     }
+    $h = hour_start($now);
+    if ($prev && hour_start((int)$prev['ts']) !== $h) rebuild_hour($pdo, hour_start((int)$prev['ts']), $now);
+    rebuild_hour($pdo, $h, $now);
 
     // Cambios del control automático hechos en la propia placa o en la web local
     if ($p && isset($p['enabled'], $d['enabled']) && (bool)$p['enabled'] !== (bool)$d['enabled']) {

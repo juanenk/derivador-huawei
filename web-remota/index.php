@@ -137,6 +137,7 @@ page_head('Panel', csrf_token()); ?>
 <section id="day" class="hide">
   <div class="top"><button class="btn sec" data-nav="-1">‹</button><input type="date" id="dsel"><button class="btn sec" data-nav="1">›</button></div>
   <div class="card">
+    <div id="dflow"></div>
     <div class="zoom">
       <button class="btn sec small" data-z="all">Todo el día</button><button class="btn sec small" data-z="sun">Horas de sol</button><button class="btn sec small" data-z="last">Últimas 3 h</button>
       <span class="zr">de <select id="zfrom" aria-label="Desde"></select> a <select id="zto" aria-label="Hasta"></select></span>
@@ -144,20 +145,19 @@ page_head('Panel', csrf_token()); ?>
     </div>
     <div class="chartwrap"><div id="dchart" class="chart day"></div><div id="dtip" class="tip hide"></div></div>
     <div class="legend" id="dleg"></div><div class="mut" id="zinfo"></div>
-    <div id="ztot"></div>
   </div>
   <div class="card"><table class="kv" id="dtot"></table></div>
 </section>
 
 <section id="month" class="hide">
   <div class="top"><button class="btn sec" data-nav="-1">‹</button><input type="month" id="msel"><button class="btn sec" data-nav="1">›</button></div>
-  <div class="card"><div id="mchart" class="chart"></div><div class="legend" id="mleg"></div></div>
+  <div class="card"><div id="mflow"></div><div id="mchart" class="chart"></div><div class="legend" id="mleg"></div></div>
   <div class="card"><table class="kv" id="mtot"></table></div>
 </section>
 
 <section id="year" class="hide">
   <div class="top"><button class="btn sec" data-nav="-1">‹</button><input type="number" id="ysel" min="2020" max="2100" style="width:100px"><button class="btn sec" data-nav="1">›</button></div>
-  <div class="card"><div id="ychart" class="chart"></div><div class="legend" id="yleg"></div></div>
+  <div class="card"><div id="yflow"></div><div id="ychart" class="chart"></div><div class="legend" id="yleg"></div></div>
   <div class="card"><table class="kv" id="ytot"></table></div>
 </section>
 

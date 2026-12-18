@@ -53,6 +53,8 @@ try {
     $env:PYTHONIOENCODING = 'utf-8'
     & $py (Join-Path $PSScriptRoot 'test_web_remota.py') 'http://127.0.0.1:18088'
     if ($LASTEXITCODE -ne 0) { $script:fails++ }
+    & $php.Source (Join-Path $PSScriptRoot 'test_energia.php') $pub
+    if ($LASTEXITCODE -ne 0) { $script:fails++ }
   } else { Write-Host 'Sin PHP: me salto la prueba de la web remota' }
 } finally {
   # /T: el python de .venv lanza un proceso hijo

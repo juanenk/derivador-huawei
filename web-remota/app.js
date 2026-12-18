@@ -266,16 +266,48 @@ document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
   $('zfrom').onchange = ch; $('zto').onchange = ch;
 })();
 
+// Agrupa los puntos de un minuto [s, red, inversor, resistencias, ...] en tramos de `step` segundos
+function binDay(points, step) {
+  const m = new Map();
+  for (const p of points) {
+    const t = Math.floor(p[0] / step) * step; let o = m.get(t);
+    if (!o) m.set(t, o = {t, n: 0, grid: 0, inv: 0, div: 0});
+    o.n++; o.grid += p[1]; o.inv += p[2]; o.div += p[3];
+  }
+  return [...m.values()].map(o => {
+    o.grid /= o.n; o.inv = Math.max(0, o.inv / o.n); o.div /= o.n;
+    o.load = Math.max(0, o.inv + o.grid); o.self = Math.min(o.inv, o.load);
+    return o;
+  });
+}
+
+// Reparto de la producción y del consumo, como en la web de Huawei
+function flows(el, t, title) {
+  const self = Math.max(0, t.inv - t.exp), load = self + t.imp;
+  const bar = (name, total, a, b) => {
+    const pa = total > 0 ? a[1] / total * 100 : 0, pb = total > 0 ? 100 - pa : 0;
+    return `<div class="flow"><div class="fh"><span>${name}</span><b>${nf(total, 2)} <small>kWh</small></b></div>
+      <div class="fv"><div style="--c:var(${a[2]})"><b>${nf(a[1], 2)}</b><span>${a[0]}</span></div><div style="--c:var(${b[2]})"><b>${nf(b[1], 2)}</b><span>${b[0]}</span></div></div>
+      <div class="fbar" role="img" aria-label="${a[0]} ${nf(pa, 1)} %, ${b[0]} ${nf(pb, 1)} %"><i style="width:${pa}%;--c:var(${a[2]})"></i><i style="width:${pb}%;--c:var(${b[2]})"></i></div>
+      <div class="fp"><span>${nf(pa, 1)} %</span><span>${nf(pb, 1)} %</span></div></div>`;
+  };
+  el.innerHTML = (title ? `<div class="k">${title}</div>` : '') + '<div class="flows">'
+    + bar('Producción FV', t.inv, ['Consumida', self, '--c-inv'], ['A la red', t.exp, '--c-out'])
+    + bar('Consumo', load, ['Desde el sol', self, '--c-inv'], ['Desde la red', t.imp, '--c-grid']) + '</div>';
+}
+
 function drawDay() {
   if (!dayR) return;
   const r = dayR, [za, zb] = dayZ, narrow = innerWidth < 600;
   const el = $('dchart'); el.innerHTML = '';
   const w = el.clientWidth || 800, h = el.clientHeight || 300, pad = {l: narrow ? 34 : 44, r: 8, t: 22, b: 24};
   const svg = svgEl('svg', {viewBox: `0 0 ${w} ${h}`}, el);
-  const pts = r.points.filter(p => p[0] >= za - 60 && p[0] <= zb);
-  let ymax = 0.5, ymin = 0;
-  pts.forEach(p => { if (p[0] < za) return; ymax = Math.max(ymax, p[1] / 1000, p[2] / 1000, p[3] / 1000); ymin = Math.min(ymin, p[1] / 1000); });
-  ymax = niceMax(ymax); ymin = ymin < 0 ? -niceMax(-ymin) : 0;
+  // Como Huawei: medias de 5 minutos; al ampliar a 4 h o menos, minuto a minuto
+  const bin = zb - za <= 4 * 3600 ? 60 : 300, bins = binDay(r.points, bin);
+  const pts = bins.filter(p => p.t >= za - bin && p.t <= zb), sel = pts.filter(p => p.t >= za && p.t < zb);
+  let ymax = 0.5; const ymin = 0;
+  sel.forEach(p => { ymax = Math.max(ymax, p.load / 1000, p.inv / 1000, p.div / 1000); });
+  const ys = niceMax(ymax / 5); ymax = Math.ceil(ymax / ys - 1e-9) * ys;   // ajustado: 11 kW -> 12,5 y no 20
   axes(svg, w, h, pad, ymin, ymax, 'kW');
   const pw = w - pad.l - pad.r;
   const X = t => pad.l + pw * (t - za) / (zb - za), Y = v => pad.t + (h - pad.t - pad.b) * (ymax - v) / (ymax - ymin);
@@ -285,16 +317,26 @@ function drawDay() {
     svgEl('line', {x1: X(t), x2: X(t), y1: pad.t, y2: h - pad.b, stroke: 'var(--line2)'}, svg);
     svgEl('text', {x: X(t), y: h - 6, 'text-anchor': 'middle'}, svg).textContent = t % 3600 ? hm(t) : (t / 3600) + 'h';
   }
-  const clip = svgEl('clipPath', {id: 'dclip'}, svgEl('defs', {}, svg));
+  const defs = svgEl('defs', {}, svg), clip = svgEl('clipPath', {id: 'dclip'}, defs);
   svgEl('rect', {x: pad.l, y: 0, width: pw, height: h}, clip);
-  const line = (idx, color) => {
-    let d = '', prev = -1e9;
-    pts.forEach(p => { d += (p[0] - prev > 180 ? 'M' : 'L') + X(p[0]).toFixed(1) + ',' + Y(p[idx] / 1000).toFixed(1); prev = p[0]; });
-    svgEl('path', {d, fill: 'none', stroke: `var(${color})`, 'stroke-width': span <= 4 * 3600 ? 2 : 1.6, 'stroke-linejoin': 'round', 'clip-path': 'url(#dclip)'}, svg);
-  };
-  line(2, '--c-inv'); line(3, '--c-div'); line(1, '--c-grid');
-  if (!pts.length) svgEl('text', {x: pad.l + pw / 2, y: h / 2, 'text-anchor': 'middle'}, svg).textContent = r.points.length ? 'Sin datos en este tramo' : 'Sin datos este día';
-  legend($('dleg'), [['Producción del inversor', '--c-inv'], ['A las resistencias', '--c-div'], ['Red (+ compra, − sale)', '--c-grid']]);
+  const hasDiv = sel.some(p => p.div > 0);
+  const series = [['load', '--c-grid', 'Consumo total', .28], ['inv', '--c-out', 'Salida de FV', 0], ['self', '--c-inv', 'Consumo fotovoltaico', .38]];
+  if (hasDiv) series.push(['div', '--c-div', 'A las resistencias', .3]);
+  series.forEach(([k, c, , op]) => {
+    // Tramos seguidos: un corte de más de 5 min deja hueco
+    const segs = []; let prev = -1e9;
+    pts.forEach(p => { if (p.t - prev > Math.max(360, bin * 1.5)) segs.push([]); segs[segs.length - 1].push(p); prev = p.t; });
+    const L = s => s.map((p, i) => (i ? 'L' : 'M') + X(p.t + bin / 2).toFixed(1) + ',' + Y(p[k] / 1000).toFixed(1)).join('');
+    if (op) {
+      const g = svgEl('linearGradient', {id: 'dg-' + k, x1: 0, x2: 0, y1: 0, y2: 1}, defs);
+      svgEl('stop', {offset: 0, 'stop-color': `var(${c})`, 'stop-opacity': op}, g);
+      svgEl('stop', {offset: 1, 'stop-color': `var(${c})`, 'stop-opacity': .02}, g);
+      svgEl('path', {d: segs.map(s => L(s) + `L${X(s[s.length - 1].t + bin / 2).toFixed(1)},${Y(0)}L${X(s[0].t + bin / 2).toFixed(1)},${Y(0)}Z`).join(''), fill: `url(#dg-${k})`, 'clip-path': 'url(#dclip)'}, svg);
+    }
+    svgEl('path', {d: segs.map(L).join(''), fill: 'none', stroke: `var(${c})`, 'stroke-width': k === 'inv' ? 2.6 : 1.7, 'stroke-linejoin': 'round', 'clip-path': 'url(#dclip)'}, svg);
+  });
+  if (!sel.length) svgEl('text', {x: pad.l + pw / 2, y: h / 2, 'text-anchor': 'middle'}, svg).textContent = r.points.length ? 'Sin datos en este tramo' : 'Sin datos este día';
+  legend($('dleg'), series.map(([, c, t]) => [t, c]));
 
   // Controles de tramo
   const full = za <= 0 && zb >= r.secs;
@@ -302,13 +344,15 @@ function drawDay() {
   document.querySelectorAll('[data-z=left],[data-z=right]').forEach(b => b.disabled = full);
   $('zinfo').textContent = full ? 'Arrastra sobre la gráfica para ampliar un tramo; toca para ver los valores.' : `Viendo de ${hm(za)} a ${hm(zb)}`;
 
-  // Energía del tramo (cada punto es la media de un minuto)
-  const sel = r.points.filter(p => p[0] >= za && p[0] < zb), e = {inv: 0, div: 0, imp: 0, exp: 0};
-  sel.forEach(p => { e.inv += Math.max(0, p[2]); e.div += Math.max(0, p[3]); if (p[1] > 0) e.imp += p[1]; else e.exp -= p[1]; });
-  for (const k in e) e[k] /= 60000;
-  $('ztot').innerHTML = full ? '' : `<div class="k">Entre ${hm(za)} y ${hm(zb)} (aprox.)</div>
-    <table class="kv"><tr><td>Producido</td><td>${kWh(e.inv)}</td></tr><tr><td>A las resistencias</td><td>${kWh(e.div)}</td></tr>
-    <tr><td>Comprado</td><td>${kWh(e.imp)}</td></tr><tr><td>Salido a la red</td><td>${kWh(e.exp)}</td></tr></table>`;
+  // Barras de reparto: las del tramo visible o, si se ve todo, las del día
+  let e = r.total;
+  if (!full) {
+    e = {inv: 0, div: 0, imp: 0, exp: 0};
+    binDay(r.points.filter(p => p[0] >= za && p[0] < zb), 300).forEach(p => {
+      const k = p.n / 60000; e.inv += p.inv * k; e.div += p.div * k; e.imp += Math.max(0, p.grid) * k; e.exp += Math.max(0, -p.grid) * k;
+    });
+  }
+  flows($('dflow'), e, full ? '' : `Entre ${hm(za)} y ${hm(zb)} (aprox.)`);
   totals($('dtot'), r.total);
 
   // Interacción: tocar = valores; arrastrar en horizontal = ampliar ese tramo
@@ -319,10 +363,14 @@ function drawDay() {
   const show = ev => {
     const {t} = tAt(ev);
     if (!sel.length || t < za || t > zb) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); return; }
-    let best = sel[0]; for (const p of sel) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
-    if (Math.abs(best[0] - t) > 300) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); return; }
-    const x = X(best[0]); cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.setAttribute('visibility', 'visible');
-    tip.innerHTML = `<b>${hm(best[0])}</b><br><i style="--c:var(--c-inv)"></i>Inversor ${W(best[2])}<br><i style="--c:var(--c-div)"></i>Resistencias ${W(best[3])}<br><i style="--c:var(--c-grid)"></i>Red ${best[1] >= 0 ? 'compra ' + W(best[1]) : 'sale ' + W(-best[1])}`;
+    const mid = p => p.t + bin / 2;
+    let best = sel[0]; for (const p of sel) if (Math.abs(mid(p) - t) < Math.abs(mid(best) - t)) best = p;
+    if (Math.abs(mid(best) - t) > 300) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); return; }
+    const x = X(mid(best)); cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.setAttribute('visibility', 'visible');
+    const row = (c, t, v) => `<br><i style="--c:var(${c})"></i>${t} ${W(v)}`;
+    tip.innerHTML = `<b>${hm(best.t)}${bin > 60 ? ' – ' + hm(best.t + bin) : ''}</b>` + row('--c-grid', 'Consumo total', best.load)
+      + row('--c-inv', 'Consumo FV', best.self) + row('--c-out', 'Salida FV', best.inv)
+      + (best.div > 0 ? row('--c-div', 'Resistencias', best.div) : '') + `<br>Red: ${best.grid >= 0 ? 'compra ' + W(best.grid) : 'sale ' + W(-best.grid)}`;
     tip.classList.remove('hide');
     const b = el.getBoundingClientRect(), px = x * b.width / w, tw = tip.offsetWidth;
     tip.style.left = Math.max(0, Math.min(b.width - tw, px + (px > b.width / 2 ? -tw - 10 : 10))) + 'px';
@@ -379,11 +427,13 @@ async function loadEnergy(p, still) {
     if (r.rows.length <= 12 || i % 2 === 0) svgEl('text', {x: x0 + slot * 0.4, y: h - 6, 'text-anchor': 'middle'}, svg).textContent = x.label;
   });
   legend($(p === 'month' ? 'mleg' : 'yleg'), [['Producción', '--c-inv'], ['A las resistencias', '--c-div'], ['Comprado', '--c-grid'], ['Salido a la red', '--c-exp']]);
+  flows($(p === 'month' ? 'mflow' : 'yflow'), r.total);
   totals($(p === 'month' ? 'mtot' : 'ytot'), r.total);
 }
 
 function totals(el, t) {
   let h = `<tr><td>Producido por el inversor</td><td>${kWh(t.inv)}</td></tr>
+    <tr><td>Consumo total</td><td>${kWh(Math.max(0, t.inv - t.exp) + t.imp)}</td></tr>
     <tr><td>Aprovechado en resistencias</td><td>${kWh(t.div)}</td></tr>
     <tr><td>Comprado a la red</td><td>${kWh(t.imp)}</td></tr>
     <tr><td>Salido a la red (no se paga)</td><td>${kWh(t.exp)}</td></tr>`;
