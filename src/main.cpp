@@ -270,6 +270,8 @@ static int nodeRssi[MAX_NODES];      // protegido por gLock: los otros nodos, de
 static int nodeCount = -1;           // protegido por gLock: -1 = aún no se ha buscado
 static bool scanning = false;
 static uint32_t wifiUpSince = 0, lastScan = 0;
+static uint8_t bestBssid[6];         // nodo elegido al cambiar
+static int32_t bestCh = 0;
 
 void wifiStatusJson(JsonObject o) {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -294,15 +296,20 @@ static bool loadsOn() {
 static bool betterNode(uint32_t now) {
   if (scanning) {
     int n = WiFi.scanComplete();
-    if (n == WIFI_SCAN_RUNNING) return false;
+    if (n < 0) {
+      // Estando conectada la búsqueda es más lenta y scanComplete() la da por fallida antes de
+      // tiempo: se sigue esperando un poco. Si no llega, se repite al minuto.
+      if (now - lastScan > 15000) { scanning = false; lastScan = now - ROAM_EVERY_MS + 60000; }
+      return false;
+    }
     scanning = false;
-    if (n < 0) return false;
     int found[MAX_NODES], cnt = 0;
     String mine = WiFi.BSSIDstr();
     for (int i = 0; i < n; i++) {   // ordenados por inserción
       if (WiFi.SSID(i) != gCfg.wifiSsid || WiFi.BSSIDstr(i) == mine) continue;
       int r = WiFi.RSSI(i), j = cnt < MAX_NODES ? cnt++ : MAX_NODES;
       if (j == MAX_NODES) { if (r <= found[MAX_NODES - 1]) continue; j--; }
+      if (j == 0 || r > found[0]) { memcpy(bestBssid, WiFi.BSSID(i), 6); bestCh = WiFi.channel(i); }
       while (j > 0 && found[j - 1] < r) { found[j] = found[j - 1]; j--; }
       found[j] = r;
     }
@@ -314,13 +321,18 @@ static bool betterNode(uint32_t now) {
     }
     int cur = WiFi.RSSI();
     Serial.printf("WiFi: %d dBm, otros nodos: %d, el mejor %d dBm\n", cur, cnt, cnt ? found[0] : 0);
-    return cnt && worthRoaming(cur, found[0]) && !loadsOn();
+    // Como mucho un cambio cada 10 min, por si la mesh la devuelve al nodo anterior
+    static uint32_t lastRoam = 0;
+    if (!cnt || !worthRoaming(cur, found[0]) || loadsOn()) return false;
+    if (lastRoam && now - lastRoam < ROAM_EVERY_MS) return false;
+    lastRoam = now ? now : 1;
+    return true;
   }
   bool first = lastScan == 0;
   if (now - (first ? wifiUpSince : lastScan) < (first ? ROAM_FIRST_MS : ROAM_EVERY_MS)) return false;
   if (apActive || (!first && WiFi.RSSI() >= -75) || loadsOn()) return false;
   lastScan = now;
-  scanning = WiFi.scanNetworks(true, false, false, 120) == WIFI_SCAN_RUNNING;
+  scanning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
   return false;
 }
 
@@ -375,7 +387,8 @@ static void stopAP() {
   Serial.println("Red de configuracion cerrada");
 }
 
-static void wifiConnect() {
+// Con `pin` se conecta al nodo bestBssid. Si no lo consigue, el reintento de los 30 s ya va sin él.
+static void wifiConnect(bool pin = false) {
   IPAddress ip, gw, mask, dns;
   staticOk = false;
   staticChecks = 0;
@@ -391,7 +404,8 @@ static void wifiConnect() {
   // Por defecto se queda con el primer nodo que encuentra; así busca todos y elige el más fuerte
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  WiFi.begin(gCfg.wifiSsid, gCfg.wifiPass);
+  if (pin) WiFi.begin(gCfg.wifiSsid, gCfg.wifiPass, bestCh, bestBssid);
+  else WiFi.begin(gCfg.wifiSsid, gCfg.wifiPass);
   wifiLastTry = millis();
 }
 
@@ -425,10 +439,12 @@ static void wifiLoop() {
       delay(200);
       ESP.restart();
     }
-    if (WiFi.status() == WL_CONNECTED && (a == NetWatch::Reconnect || betterNode(now))) {
-      Serial.println(a == NetWatch::Reconnect ? "Sin comunicacion: reconectando WiFi" : "Cambio a un nodo con mas senal");
+    bool roam = WiFi.status() == WL_CONNECTED && a != NetWatch::Reconnect && betterNode(now);
+    if (roam || (WiFi.status() == WL_CONNECTED && a == NetWatch::Reconnect)) {
+      Serial.println(roam ? "Cambio a un nodo con mas senal" : "Sin comunicacion: reconectando WiFi");
+      scanning = false;
       WiFi.disconnect();
-      wifiConnect();
+      wifiConnect(roam);
       return;
     }
   }
@@ -467,6 +483,7 @@ static void wifiLoop() {
   staticOk = false;
   staticChecks = 0;
   wifiUpSince = 0;
+  scanning = false;
   if (!gCfg.wifiSsid[0]) return;   // sin configurar: solo la red propia
   if (wifiLostSince == 0) { wifiLostSince = now; Serial.println("WiFi perdido"); }
   uint32_t lost = now - wifiLostSince;
