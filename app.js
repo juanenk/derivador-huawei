@@ -134,7 +134,8 @@ async function refresh() {
       const hrs = d.relayHours ? ` · ${d.relayHours[k].toFixed(1)} h hoy` : '';
       return `<tr><td>Relé ${k + 1}</td><td>${v ? 'ON' : 'off'}${why}${hrs}</td></tr>`;
     }).join('');
-  $('wifi').textContent = `${d.ip || '-'} (${d.rssi} dBm)`;
+  $('wifi').textContent = `${d.ip || '-'} (${d.rssi} dBm)` + (d.wifiNode ? ` · nodo ${d.wifiNode}, canal ${d.wifiCh}` : '')
+    + (Array.isArray(d.wifiOthers) ? ` · otros nodos: ${d.wifiOthers.length ? d.wifiOthers.join(', ') + ' dBm' : 'ninguno'}` : '');
   // Enlace a la web de la placa con la IP que tiene ahora (solo funciona conectado a su misma WiFi)
   const ipOk = typeof d.ip === 'string' && /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(d.ip) && d.ip !== '0.0.0.0';
   $('local').classList.toggle('hide', !ipOk);
