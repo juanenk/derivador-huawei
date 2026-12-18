@@ -16,6 +16,7 @@
 #include "modulator.h"
 #include "button.h"
 #include "display.h"
+#include "netwatch.h"
 
 AppConfig gCfg;
 AppStatus gStatus;
@@ -208,14 +209,17 @@ static void controlTask(void*) {
 // ---------------------------------------------------------------- WiFi
 // Con WiFi configurada: si se cae, reintenta cada 30 s. A los 5 min abre además su propia
 // red de configuración (sin dejar de reintentar) y la cierra cuando vuelve la WiFi y nadie
-// está conectado a ella. Tras 1 h sin WiFi se reinicia, por si el fallo es suyo.
+// está conectado a ella. NetWatch (netwatch.h) vigila que haya comunicación de verdad y, si
+// falta, reconecta o reinicia.
+// Con una mesh se conecta al nodo con más señal y, si la señal es mala, busca otro mejor.
 // Sin WiFi no hay datos y la regulación apaga las salidas sola (corte por falta de datos).
 // Con IP fija, tras conectar se comprueba que el router (puerta de enlace) responde. Si no
 // responde en 3 intentos (otra red, otras direcciones), se pasa a IP automática hasta el
 // próximo reinicio, sin tocar la configuración guardada: al volver a casa vuelve la IP fija.
 static const uint32_t WIFI_RETRY_MS = 30000;
 static const uint32_t WIFI_AP_AFTER_MS = 5UL * 60UL * 1000UL;
-static const uint32_t WIFI_REBOOT_AFTER_MS = 60UL * 60UL * 1000UL;
+static const uint32_t ROAM_FIRST_MS = 20000;                 // primera búsqueda de nodos tras conectar
+static const uint32_t ROAM_EVERY_MS = 10UL * 60UL * 1000UL;  // y después, si la señal es mala
 static const char* AP_PASS = "koersolar";
 static char apName[24];
 static bool apActive = false;
@@ -260,6 +264,101 @@ static bool gatewayReachable(IPAddress gw) {
   return false;
 }
 
+// ---- nodos de la mesh
+static const int MAX_NODES = 6;
+static int nodeRssi[MAX_NODES];      // protegido por gLock: los otros nodos, del más fuerte al más débil
+static int nodeCount = -1;           // protegido por gLock: -1 = aún no se ha buscado
+static bool scanning = false;
+static uint32_t wifiUpSince = 0, lastScan = 0;
+
+void wifiStatusJson(JsonObject o) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  String b = WiFi.BSSIDstr();
+  if (b.length() == 17) o["wifiNode"] = b.substring(9);   // solo el final: basta para distinguirlos
+  o["wifiCh"] = WiFi.channel();
+  Lock l;
+  if (nodeCount < 0) return;
+  JsonArray a = o["wifiOthers"].to<JsonArray>();
+  for (int i = 0; i < nodeCount; i++) a.add(nodeRssi[i]);
+}
+
+static bool loadsOn() {
+  Lock l;
+  for (int k = 0; k < NUM_CH; k++) if (gStatus.out.duty[k] > 0) return true;
+  for (int i = 0; i < NUM_RELAYS; i++) if (gStatus.out.relay[i]) return true;
+  return false;
+}
+
+// Busca los nodos de la misma red y devuelve true si conviene pasarse a otro. No lo hace con
+// cargas encendidas: al cambiar de nodo se queda unos segundos sin datos.
+static bool betterNode(uint32_t now) {
+  if (scanning) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return false;
+    scanning = false;
+    if (n < 0) return false;
+    int found[MAX_NODES], cnt = 0;
+    String mine = WiFi.BSSIDstr();
+    for (int i = 0; i < n; i++) {   // ordenados por inserción
+      if (WiFi.SSID(i) != gCfg.wifiSsid || WiFi.BSSIDstr(i) == mine) continue;
+      int r = WiFi.RSSI(i), j = cnt < MAX_NODES ? cnt++ : MAX_NODES;
+      if (j == MAX_NODES) { if (r <= found[MAX_NODES - 1]) continue; j--; }
+      while (j > 0 && found[j - 1] < r) { found[j] = found[j - 1]; j--; }
+      found[j] = r;
+    }
+    WiFi.scanDelete();
+    {
+      Lock l;
+      nodeCount = cnt;
+      for (int i = 0; i < cnt; i++) nodeRssi[i] = found[i];
+    }
+    int cur = WiFi.RSSI();
+    Serial.printf("WiFi: %d dBm, otros nodos: %d, el mejor %d dBm\n", cur, cnt, cnt ? found[0] : 0);
+    return cnt && worthRoaming(cur, found[0]) && !loadsOn();
+  }
+  bool first = lastScan == 0;
+  if (now - (first ? wifiUpSince : lastScan) < (first ? ROAM_FIRST_MS : ROAM_EVERY_MS)) return false;
+  if (apActive || (!first && WiFi.RSSI() >= -75) || loadsOn()) return false;
+  lastScan = now;
+  scanning = WiFi.scanNetworks(true, false, false, 120) == WIFI_SCAN_RUNNING;
+  return false;
+}
+
+// ---- vigilancia de la comunicación
+static const uint32_t WATCH_MAGIC = 0x4E455457;
+RTC_NOINIT_ATTR static uint32_t watchMagic;
+RTC_NOINIT_ATTR static NetWatch::Persist watchPersist;   // sobrevive a ESP.restart()
+static NetWatch netWatch;
+
+static NetWatch::Action netWatchLoop(uint32_t now) {
+  static uint32_t lastRun = 0, gwCheckedAt = 0;
+  static bool gwOk = false;
+  if (now - lastRun < 1000) return NetWatch::None;
+  lastRun = now;
+  if (watchMagic != WATCH_MAGIC) { watchMagic = WATCH_MAGIC; watchPersist = {0, 0}; }
+  NetWatch::In in;
+  {
+    Lock l;
+    in.lan = gStatus.hw.ok;
+    in.webUsed = gCfg.remoteEnabled && gCfg.remoteUrl[0];
+  }
+  bool up = WiFi.status() == WL_CONNECTED;
+  in.web = in.webUsed && up && remoteReachable(60000);
+  in.lan = up && (in.lan || in.web);
+  if (up && !in.lan) {   // puede ser solo el inversor: preguntar al router, cada 30 s
+    if (gwCheckedAt == 0 || now - gwCheckedAt >= 30000) {
+      gwOk = gatewayReachable(WiFi.gatewayIP());
+      gwCheckedAt = millis();
+    }
+    in.lan = gwOk;
+  } else {
+    gwCheckedAt = 0;
+  }
+  in.loadsOn = loadsOn();
+  in.apClient = apActive && WiFi.softAPgetStationNum() > 0;
+  return netWatch.step(in, watchPersist, now);
+}
+
 static void startAP() {
   if (apActive) return;
   WiFi.mode(gCfg.wifiSsid[0] ? WIFI_AP_STA : WIFI_AP);
@@ -289,6 +388,9 @@ static void wifiConnect() {
     WiFi.config(IPAddress((uint32_t)0), IPAddress((uint32_t)0), IPAddress((uint32_t)0));  // DHCP
     gIpMode = staticFailed ? "automatica (la IP fija no sirve en esta red)" : "automatica";
   }
+  // Por defecto se queda con el primer nodo que encuentra; así busca todos y elige el más fuerte
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.begin(gCfg.wifiSsid, gCfg.wifiPass);
   wifiLastTry = millis();
 }
@@ -314,7 +416,24 @@ static void wifiBegin() {
 
 static void wifiLoop() {
   uint32_t now = millis();
+  if (gCfg.wifiSsid[0]) {
+    NetWatch::Action a = netWatchLoop(now);
+    now = millis();
+    if (a == NetWatch::Reboot) {
+      Serial.println("Sin comunicacion: reinicio");
+      blockOutputs();
+      delay(200);
+      ESP.restart();
+    }
+    if (WiFi.status() == WL_CONNECTED && (a == NetWatch::Reconnect || betterNode(now))) {
+      Serial.println(a == NetWatch::Reconnect ? "Sin comunicacion: reconectando WiFi" : "Cambio a un nodo con mas senal");
+      WiFi.disconnect();
+      wifiConnect();
+      return;
+    }
+  }
   if (WiFi.status() == WL_CONNECTED) {
+    if (!wifiUpSince) { wifiUpSince = now ? now : 1; lastScan = 0; }
     if (wifiLostSince) {
       Serial.printf("WiFi recuperado: %s\n", WiFi.localIP().toString().c_str());
       display::message("WiFi conectada", WiFi.localIP().toString().c_str(), now, 4000);
@@ -347,6 +466,7 @@ static void wifiLoop() {
   }
   staticOk = false;
   staticChecks = 0;
+  wifiUpSince = 0;
   if (!gCfg.wifiSsid[0]) return;   // sin configurar: solo la red propia
   if (wifiLostSince == 0) { wifiLostSince = now; Serial.println("WiFi perdido"); }
   uint32_t lost = now - wifiLostSince;
@@ -356,12 +476,6 @@ static void wifiLoop() {
     wifiConnect();
   }
   if (lost > WIFI_AP_AFTER_MS) startAP();
-  if (lost > WIFI_REBOOT_AFTER_MS && WiFi.softAPgetStationNum() == 0) {
-    Serial.println("1 h sin WiFi: reinicio");
-    blockOutputs();
-    delay(200);
-    ESP.restart();
-  }
 }
 
 static uint32_t wifiLostMs() { return wifiLostSince ? millis() - wifiLostSince : 0; }

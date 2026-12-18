@@ -48,6 +48,10 @@ void appSetControlEnabled(bool on, const char* origin);
 // remote.cpp
 void remoteBegin();
 void remoteStatusJson(JsonObject o);
+// true si la web remota ha contestado (aunque sea con un error) en los últimos maxMs
+bool remoteReachable(uint32_t maxMs);
+// main.cpp: nodo WiFi al que está conectado y los demás de la misma red que se ven
+void wifiStatusJson(JsonObject o);
 // web.cpp
 void webBegin();
 void webLoop();

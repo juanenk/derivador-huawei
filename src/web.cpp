@@ -18,6 +18,7 @@ void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o) {
   o["ip"] = WiFi.localIP().toString();
   o["rssi"] = WiFi.RSSI();
   o["ipMode"] = gIpMode;
+  wifiStatusJson(o);
   o["state"] = ctrlStateName(s.out.state);
   o["enabled"] = c.controlEnabled;
   o["dataOk"] = s.hw.ok;

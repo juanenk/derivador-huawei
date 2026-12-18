@@ -27,6 +27,7 @@ try {
   Invoke-PcTest 'config' @('-DARDUINOJSON_ENABLE_ARDUINO_STRING=1', '-Istubs', "-I$json", 'test_config.cpp', '../src/config.cpp')
   Invoke-PcTest 'modulator' @('-Istubs', 'test_modulator.cpp', '../src/modulator.cpp')
   Invoke-PcTest 'button' @('test_button.cpp')
+  Invoke-PcTest 'netwatch' @('test_netwatch.cpp')
 
   # Inversor simulado para la prueba del lector Modbus
   $mock = Start-Process $py -ArgumentList 'mock_huawei.py', '15020' -WorkingDirectory $PSScriptRoot -PassThru -WindowStyle Hidden

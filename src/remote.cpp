@@ -16,6 +16,8 @@
 
 static const uint32_t INTERVAL_MS = 10000;
 static uint32_t lastOkMs = 0;           // protegido por gLock
+static uint32_t lastReachMs = 0;        // protegido por gLock: última respuesta, buena o mala
+static bool everReached = false;
 static uint32_t sentOk = 0, sentErr = 0;
 static char lastErr[64] = "";           // protegido por gLock
 static uint32_t ackCmd = 0;             // solo la tarea
@@ -71,6 +73,11 @@ static void sendOnce(const char* url, const char* token) {
   String resp = code == 200 ? http.getString() : String();
   http.end();
 
+  if (code > 0) {
+    Lock l;
+    lastReachMs = millis();
+    everReached = true;
+  }
   if (code != 200) {
     char e[64];
     if (code < 0) snprintf(e, sizeof(e), "%s", HTTPClient::errorToString(code).c_str());
@@ -118,6 +125,11 @@ static void task(void*) {
 }
 
 void remoteBegin() { xTaskCreatePinnedToCore(task, "remota", 12288, nullptr, 1, nullptr, 0); }
+
+bool remoteReachable(uint32_t maxMs) {
+  Lock l;
+  return everReached && millis() - lastReachMs <= maxMs;
+}
 
 void remoteStatusJson(JsonObject o) {
   Lock l;

@@ -282,7 +282,11 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
   derivada; IP, energía de hoy; salidas por fase. Se apaga a los 5 min (las OLED se marcan)
   y se enciende sola si hay un aviso. La página web muestra una copia en directo (`GET /api/screen`).
 - **WiFi**: si se cae, reintenta cada 30 s; a los 5 min abre además su red de configuración
-  (con QR en pantalla) y la cierra al volver la WiFi; tras 1 h sin WiFi se reinicia. Sin WiFi
+  (con QR en pantalla) y la cierra al volver la WiFi; si pasa 10 min sin comunicación se
+  reinicia (y después cada hora mientras siga igual). Vigila que lleguen datos de verdad, no solo
+  que la WiFi diga «conectada». Si solo falla la web remota, reconecta a los 15 min y reinicia una
+  vez a los 30 min, siempre con las cargas apagadas. Con una red mesh se conecta al nodo con más
+  señal y, si baja de -75 dBm, busca otro mejor cada 10 min. Sin WiFi
   no hay datos, así que las salidas se apagan a los 15 s.
 - **IP fija en otra red**: si el router configurado no responde (por ejemplo, al llevarlo a
   otro sitio), pasa solo a IP automática hasta el siguiente reinicio, sin borrar la IP fija
