@@ -516,6 +516,9 @@ static void wifiConnect(bool pin = false) {
 static void wifiBegin() {
   snprintf(apName, sizeof(apName), PRODUCT_NAME "-%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
   WiFi.persistent(false);
+  // Sin ahorro de energía (va enchufada): con él la radio se duerme a ratos. Con la v1.5.3 se perdía el 18 % de los
+  // paquetes de 1200 B, y la web local y los envíos fallaban a rachas
+  WiFi.setSleep(false);
   WiFi.setHostname(gCfg.hostname);
   if (gCfg.wifiSsid[0]) {
     WiFi.mode(WIFI_STA);

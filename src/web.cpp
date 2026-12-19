@@ -62,6 +62,9 @@ void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o) {
   o["fw"] = FW_VERSION;
   o["uptime"] = millis() / 1000;
   o["bootWhy"] = gBootWhy;
+  o["heap"] = ESP.getFreeHeap();
+  o["heapMin"] = ESP.getMinFreeHeap();      // lo mínimo que ha llegado a quedar libre
+  o["heapBlock"] = ESP.getMaxAllocHeap();   // mayor trozo seguido: el TLS necesita unos 40 kB
   o["ip"] = WiFi.localIP().toString();
   o["rssi"] = WiFi.RSSI();
   o["ipMode"] = gIpMode;
