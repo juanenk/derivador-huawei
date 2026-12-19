@@ -102,6 +102,17 @@ req(dev, '/api.php', d, {'X-Token': token})
 s = json.loads(req(admin, '/api.php?a=status')[1])
 check(sum('reiniciado: encendido o corte de luz' in e['text'] for e in s['events']) == 1, 'anota el reinicio y su motivo')
 
+# Un envío que llega tarde, después de otro más nuevo, no es un reinicio
+for up in (1000, 960, 1010):
+    d = sample(up, 0, 0, enabled=False); d['uptime'] = up
+    st, body = req(dev, '/api.php', d, {'X-Token': token})
+    check(json.loads(body)['ok'], f'acepta el envío con {up} s encendida')
+    if up == 960:
+        s = json.loads(req(admin, '/api.php?a=status')[1])
+        check(s['d']['uptime'] == 1000, 'un envío atrasado no pisa el más nuevo')
+s = json.loads(req(admin, '/api.php?a=status')[1])
+check(sum('reiniciado' in e['text'] for e in s['events']) == 1 and s['d']['uptime'] == 1010, 'un envío atrasado no cuenta como reinicio')
+
 # 5. Clave nueva
 st, body = req(admin, '/api.php?a=token', {}, {'X-CSRF': csrf})
 new = json.loads(body).get('token', '')

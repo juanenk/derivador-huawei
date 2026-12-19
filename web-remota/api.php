@@ -52,6 +52,19 @@ function ingest(array $s): never {
     $p = $prev ? json_decode($prev['json'], true) : null;
     $dt = $prev ? $now - (int)$prev['ts'] : 0;
 
+    // Si el tiempo encendida baja, o la placa se ha reiniciado, o es un envío que llega tarde,
+    // después de otro más nuevo. Con un reinicio la hora de arranque se mueve de verdad; con un
+    // retraso, solo unos segundos: ese envío se descarta para no pisar el estado más nuevo.
+    $rebooted = false;
+    if ($p && is_numeric($p['uptime'] ?? null) && is_numeric($d['uptime'] ?? null) && $d['uptime'] < $p['uptime']) {
+        $shift = ($now - $d['uptime']) - ((int)$prev['ts'] - $p['uptime']);
+        if ($shift <= 90) {
+            $pdo->commit();
+            json_out(['ok' => true, 'cmd' => null]);
+        }
+        $rebooted = $p['uptime'] < 4294000;   // a los 49,7 días el contador de la placa vuelve a 0 solo
+    }
+
     // Lo comprado fase a fase se integra con cada muestra; el resto de la energía sale de las
     // medias por minuto (rebuild_hour, más abajo)
     if ($p && $dt > 0 && $dt <= 120) {
@@ -70,8 +83,7 @@ function ingest(array $s): never {
         add_event('Primera conexión de KoerSolar', $now);
     }
 
-    // Reinicios de la placa: el tiempo encendida vuelve a empezar
-    if ($p && isset($p['uptime'], $d['uptime']) && is_numeric($p['uptime']) && is_numeric($d['uptime']) && $d['uptime'] < $p['uptime']) {
+    if ($rebooted) {
         $why = is_string($d['bootWhy'] ?? null) ? trim(substr($d['bootWhy'], 0, 60)) : '';
         add_event('KoerSolar se ha reiniciado' . ($why !== '' ? ': ' . $why : ''), $now);
     }
