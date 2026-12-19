@@ -70,6 +70,12 @@ function ingest(array $s): never {
         add_event('Primera conexión de KoerSolar', $now);
     }
 
+    // Reinicios de la placa: el tiempo encendida vuelve a empezar
+    if ($p && isset($p['uptime'], $d['uptime']) && is_numeric($p['uptime']) && is_numeric($d['uptime']) && $d['uptime'] < $p['uptime']) {
+        $why = is_string($d['bootWhy'] ?? null) ? trim(substr($d['bootWhy'], 0, 60)) : '';
+        add_event('KoerSolar se ha reiniciado' . ($why !== '' ? ': ' . $why : ''), $now);
+    }
+
     // Medias por minuto
     if (!empty($d['dataOk'])) {
         $ph = (isset($d['phaseImportW']) && is_array($d['phaseImportW']) && count($d['phaseImportW']) === 3)
