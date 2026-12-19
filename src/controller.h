@@ -116,6 +116,10 @@ class Controller {
   void setClock(bool valid, int minuteOfDay);
   // Horas que lleva encendido el relé en su día actual
   float relayHours(int i) const { return relayOnMsDay_[i] / 3600000.0f; }
+  // Tras un reinicio: recupera el tiempo encendido guardado hace minutesAgo minutos, si el día
+  // del relé (que cambia al final de su franja de completar) sigue siendo el mismo.
+  // Llamar después de setClock() con hora válida.
+  void restoreRelay(int i, uint32_t onMs, uint32_t minutesAgo);
   // Espera actual antes de la siguiente prueba de encendido (0 = ninguna)
   uint32_t relayBackoffMs(int i) const { return relayBackoffMs_[i]; }
 

@@ -363,7 +363,7 @@ async function tick(){try{const s=await (await fetch('/api/status')).json();en=s
  $('temp').textContent=s.tempC!=null?s.tempC.toFixed(1)+' °C'+(s.overTemp?' (corte)':''):'-';
  $('ph').textContent=s.phaseImportW?s.phaseImportW.map(x=>Math.round(x)).join(' / ')+' W':'-';
  $('cnt').textContent=s.okCount+' / '+s.errCount;$('pmax').textContent=s.inverterMaxW?s.inverterMaxW+' W':'-';
- $('wifi').textContent=s.ip+' ('+s.rssi+' dBm, IP '+(s.ipMode||'')+')'+(s.wifiNode?' · nodo '+s.wifiNode+', canal '+s.wifiCh:'')+(s.wifiOthers?' · otros nodos: '+(s.wifiOthers.length?s.wifiOthers.join(', ')+' dBm':'ninguno'):'');$('fw').textContent=s.fw;$('signw').style.display=s.signWarning?'block':'none';
+ $('wifi').textContent=s.ip+' ('+s.rssi+' dBm, IP '+(s.ipMode||'')+')'+(s.wifiNode?' · nodo '+s.wifiNode+', canal '+s.wifiCh:'')+(s.wifiOthers?' · otros nodos: '+(s.wifiOthers.length?s.wifiOthers.join(', ')+' dBm':'ninguno'):'');$('fw').textContent=s.fw+(s.bootWhy?' · último arranque: '+s.bootWhy+', hace '+(s.uptime<3600?Math.round(s.uptime/60)+' min':s.uptime<172800?Math.round(s.uptime/3600)+' h':Math.round(s.uptime/86400)+' días'):'');$('signw').style.display=s.signWarning?'block':'none';
  H.push([Date.now(),s.inverterW||0,s.divertedW||0,s.gridImportW||0]);while(H.length&&Date.now()-H[0][0]>15*60000)H.shift();spark();
 }catch(e){$('state').textContent='SIN CONEXIÓN';$('state').className='state bad';}}
 setInterval(tick,2000);tick();

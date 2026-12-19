@@ -96,6 +96,12 @@ check(json.loads(body)['cmd'] is None, 'tras confirmarla no se repite')
 s = json.loads(req(admin, '/api.php?a=status')[1])
 check(s['pending'] is None and any('desactivado' in e['text'] for e in s['events']), 'confirmada y anotada en sucesos')
 
+# Reinicio de la placa
+d = sample(0, 0, 0, enabled=False); d['uptime'] = 5; d['bootWhy'] = 'encendido o corte de luz'
+req(dev, '/api.php', d, {'X-Token': token})
+s = json.loads(req(admin, '/api.php?a=status')[1])
+check(sum('reiniciado: encendido o corte de luz' in e['text'] for e in s['events']) == 1, 'anota el reinicio y su motivo')
+
 # 5. Clave nueva
 st, body = req(admin, '/api.php?a=token', {}, {'X-CSRF': csrf})
 new = json.loads(body).get('token', '')

@@ -10,6 +10,7 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <esp_task_wdt.h>
+#include <esp_system.h>
 #include <lwip/sockets.h>
 #include <time.h>
 #include "app.h"
@@ -35,12 +36,94 @@ static void writeRelay(int i, bool on) {
   digitalWrite(RELAY_PINS[i], (on == relayActiveHigh) ? HIGH : LOW);
 }
 
+// ---------------------------------------------------------------- motivo del reinicio
+static const uint32_t WHY_MAGIC = 0x57485931;
+RTC_NOINIT_ATTR static uint32_t whyMagic;
+RTC_NOINIT_ATTR static char whyText[48];   // sobrevive a ESP.restart()
+char gBootWhy[48] = "";
+
+void restartBecause(const char* why) {
+  strlcpy(whyText, why, sizeof(whyText));
+  whyMagic = WHY_MAGIC;
+}
+
+static void readBootWhy() {
+  const char* w = "desconocido";
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: case ESP_RST_EXT: w = "encendido o corte de luz"; break;
+    case ESP_RST_BROWNOUT: w = "bajada de tensión"; break;
+    case ESP_RST_PANIC: w = "fallo del programa"; break;
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: w = "se quedó colgada"; break;
+    case ESP_RST_SW:
+      whyText[sizeof(whyText) - 1] = 0;
+      w = whyMagic == WHY_MAGIC ? whyText : "reinicio del programa";
+      break;
+    default: break;
+  }
+  strlcpy(gBootWhy, w, sizeof(gBootWhy));
+  whyMagic = 0;
+}
+
+// ---------------------------------------------------------------- datos del día
+// Horas de los relés y energía: se guardan cada 5 min si cambian y antes de cada reinicio
+// propio, para seguir la cuenta después. Con un corte de luz se pierden 5 min como mucho.
+struct DayData {
+  uint32_t magic, epoch;
+  int32_t yday, year;
+  uint32_t relayMs[NUM_RELAYS];
+  double kWhToday;
+};
+static const uint32_t DAY_MAGIC = 0x44415931;
+static bool dayRestored = false;   // hasta entonces no se guarda: se borraría lo anterior
+
+static void daySave() {
+  if (xSemaphoreTakeRecursive(gLock, pdMS_TO_TICKS(500)) != pdTRUE) return;
+  double total = gStatus.kWhTotal;
+  DayData d = {};
+  d.kWhToday = gStatus.kWhToday;
+  for (int i = 0; i < NUM_RELAYS; i++) d.relayMs[i] = (uint32_t)(gStatus.relayHours[i] * 3600000.0f);
+  bool restored = dayRestored;
+  xSemaphoreGiveRecursive(gLock);
+  if (!restored) return;
+  static double savedTotal = -1;
+  static uint32_t savedMs[NUM_RELAYS] = {0xFFFFFFFF, 0xFFFFFFFF};
+  bool changed = total != savedTotal;
+  for (int i = 0; i < NUM_RELAYS; i++) if (d.relayMs[i] != savedMs[i]) changed = true;
+  if (!changed) return;
+  struct tm tmv;
+  if (!getLocalTime(&tmv, 0)) return;
+  d.magic = DAY_MAGIC;
+  d.epoch = (uint32_t)time(nullptr);
+  d.yday = tmv.tm_yday;
+  d.year = tmv.tm_year;
+  Preferences p;
+  if (!p.begin("energia", false)) return;
+  bool ok = p.putBytes("dia", &d, sizeof(d)) == sizeof(d);
+  ok = p.putDouble("total", total) > 0 && ok;
+  p.end();
+  if (!ok) return;
+  savedTotal = total;
+  for (int i = 0; i < NUM_RELAYS; i++) savedMs[i] = d.relayMs[i];
+}
+
 // ---------------------------------------------------------------- bloqueo de salidas
 // Durante una actualización de firmware (ArduinoOTA o /update) todo queda apagado.
 // loop() activa el bloqueo; solo lo quita la tarea de control, cuando ya ha pasado un
 // ciclo completo con todo apagado. Así el controlador se entera de que los relés se
 // han abierto y respeta su tiempo mínimo de paro.
 static bool updating = false;   // protegido por gLock
+
+// Última vez que loop() dio una vuelta, o avanzó una actualización. Si una subida se corta a
+// medias, WebServer se queda esperando datos para siempre: la tarea de control lo ve y reinicia.
+static volatile uint32_t loopBeat = 0;
+static const uint32_t LOOP_STUCK_MS = 90000;
+static void beat() { uint32_t t = millis(); loopBeat = t ? t : 1; }
+
+// Antes de cualquier ESP.restart(), también el que hace la librería al terminar de actualizar
+static void onRestart() {
+  if (updating && whyMagic != WHY_MAGIC) restartBecause("actualización");
+  daySave();
+}
 
 static void blockOutputs() {
   Lock l;
@@ -64,16 +147,31 @@ static void controlTask(void*) {
   bool overTemp = false;
   int lastDay = -1;
   double kWhToday = 0, kWhTotal = 0;
+  DayData saved = {};
+  bool restored = false;
   uint32_t lastPersist = millis();
 
   {
     Preferences p;
-    if (p.begin("energia", true)) { kWhTotal = p.getDouble("total", 0); p.end(); }
+    if (p.begin("energia", true)) {
+      kWhTotal = p.getDouble("total", 0);
+      if (p.getBytesLength("dia") == sizeof(saved)) p.getBytes("dia", &saved, sizeof(saved));
+      p.end();
+    }
   }
 
   for (;;) {
     uint32_t t0 = millis();
     esp_task_wdt_reset();
+    {
+      uint32_t b = loopBeat;   // leer antes que millis(): si no, podría salir negativo
+      if (b && millis() - b > LOOP_STUCK_MS) {
+        modulator::setInhibit(true);
+        for (int i = 0; i < NUM_RELAYS; i++) writeRelay(i, false);
+        restartBecause("web o actualización atascada");
+        ESP.restart();
+      }
+    }
 
     // Aplicar configuración nueva
     if (seenVersion != gCfgVersion) {
@@ -137,6 +235,15 @@ static void controlTask(void*) {
       struct tm tc;
       bool clk = getLocalTime(&tc, 0);
       ctrl.setClock(clk, clk ? tc.tm_hour * 60 + tc.tm_min : 0);
+      if (clk && !restored) {   // primera vez con hora: seguir la cuenta del día
+        restored = true;
+        uint32_t ep = (uint32_t)time(nullptr);
+        if (saved.magic == DAY_MAGIC && ep >= saved.epoch) {
+          uint32_t ago = ep / 60 - saved.epoch / 60;
+          for (int i = 0; i < NUM_RELAYS; i++) ctrl.restoreRelay(i, saved.relayMs[i], ago);
+          if (saved.yday == tc.tm_yday && saved.year == tc.tm_year) kWhToday += saved.kWhToday;
+        }
+      }
     }
     ControlOutput out = ctrl.update(m, millis());
     for (int k = 0; k < NUM_CH; k++) modulator::setDuty(k, out.duty[k]);
@@ -161,11 +268,6 @@ static void controlTask(void*) {
       if (lastDay >= 0 && tmv.tm_yday != lastDay) kWhToday = 0;
       lastDay = tmv.tm_yday;
     }
-    if (now - lastPersist > 30UL * 60UL * 1000UL) {
-      Preferences p;
-      if (p.begin("energia", false)) { p.putDouble("total", kWhTotal); p.end(); }
-      lastPersist = now;
-    }
 
     // Detección de signo invertido: sin sol es imposible estar inyectando
     bool signWarn = ok && hd.pvInputW < 50 && m.gridImportW < -50;
@@ -187,7 +289,9 @@ static void controlTask(void*) {
         gStatus.relayHours[i] = ctrl.relayHours(i);
         gStatus.relayBackoffS[i] = ctrl.relayBackoffMs(i) / 1000;
       }
+      dayRestored = restored;
     }
+    if (now - lastPersist > 5UL * 60UL * 1000UL) { daySave(); lastPersist = now; }
     mqttPublishStatus();
 
     // Esperar hasta el siguiente ciclo
@@ -435,6 +539,7 @@ static void wifiLoop() {
     now = millis();
     if (a == NetWatch::Reboot) {
       Serial.println("Sin comunicacion: reinicio");
+      restartBecause("sin comunicación");
       blockOutputs();
       delay(200);
       ESP.restart();
@@ -476,6 +581,19 @@ static void wifiLoop() {
         String ip = WiFi.localIP().toString();
         Serial.printf("IP automatica: %s\n", ip.c_str());
         display::message("IP fija no valida", ("Ahora: " + ip).c_str(), millis(), 15000);
+      }
+    }
+    // Se pasó a IP automática, pero la red es la de siempre (p. ej. tras un corte de luz la placa
+    // arranca antes que el router): volver a la IP fija cuando el router conteste
+    static uint32_t staticRetry = 0;
+    if (staticFailed && now - staticRetry > 60000) {
+      staticRetry = now;
+      IPAddress gw;
+      if (gw.fromString(gCfg.gateway) && WiFi.gatewayIP() == gw && !loadsOn() && gatewayReachable(gw)) {
+        Serial.println("El router ya responde: vuelvo a la IP fija");
+        staticFailed = false;
+        WiFi.disconnect();
+        wifiConnect();
       }
     }
     return;
@@ -528,6 +646,7 @@ static void buttonLoop(uint32_t now) {
       display::message("Borrando", "configuracion...", now, 5000);
       displayLoop(now + 300);
       configErase();
+      restartBecause("configuración borrada");
       Serial.println("Configuracion borrada. Reiniciando...");
       delay(800);
       ESP.restart();
@@ -563,6 +682,7 @@ void setup() {
   // Lo primero: leer la configuración (rápido) para saber qué nivel es "apagado"
   // y dejar todas las salidas apagadas. Hasta aquí los GPIO están como entradas.
   gLock = xSemaphoreCreateRecursiveMutex();
+  readBootWhy();
   bool hadConfig = configLoad(gCfg);
   relayActiveHigh = gCfg.relayActiveHigh;
   for (int i = 0; i < NUM_RELAYS; i++) { writeRelay(i, false); pinMode(RELAY_PINS[i], OUTPUT); writeRelay(i, false); }
@@ -571,7 +691,7 @@ void setup() {
   pinMode(PIN_BUTTON, INPUT_PULLUP);
 
   Serial.begin(115200);
-  Serial.printf("\n%s v%s\n", PRODUCT_NAME, FW_VERSION);
+  Serial.printf("\n%s v%s (arranque: %s)\n", PRODUCT_NAME, FW_VERSION, gBootWhy);
   if (!hadConfig) Serial.println("Sin configuracion guardada: valores por defecto");
 
   display::begin();
@@ -585,11 +705,12 @@ void setup() {
   if (gCfg.adminPass[0]) ArduinoOTA.setPassword(gCfg.adminPass);
   ArduinoOTA.onStart(blockOutputs);
   // Update avisa antes de escribir el primer bloque, también en las subidas por /update
-  Update.onProgress([](size_t, size_t) { blockOutputs(); });
+  Update.onProgress([](size_t, size_t) { blockOutputs(); beat(); });
   ArduinoOTA.begin();
 
   webBegin();
   remoteBegin();
+  esp_register_shutdown_handler(onRestart);
 
   esp_task_wdt_init(30, true);  // si la tarea de control se cuelga 30 s => reinicio (salidas a 0)
   xTaskCreatePinnedToCore(controlTask, "control", 8192, nullptr, 2, nullptr, 1);
@@ -599,6 +720,7 @@ void loop() {
   static uint32_t lastBlink = 0;
   static bool led = false;
 
+  beat();
   wifiLoop();
   ArduinoOTA.handle();
   webLoop();

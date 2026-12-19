@@ -176,6 +176,20 @@ int main() {
     CHECK(!s.out.relay[0], "deberia estar apagada");
     CHECK(s.out.relayWhy[0] == RW_OFF, "motivo deberia ser apagado");
   }
+  printf("12. Horas del dia guardadas: se recuperan si el dia del rele no ha cambiado\n");
+  {
+    const uint32_t H = 3600000;
+    auto left = [&](int nowMin, int fillEnd, uint32_t ago) {
+      Controller c; c.rl[0].fillEndMin = fillEnd; c.setClock(true, nowMin); c.restoreRelay(0, 3 * H, ago); return c.relayHours(0);
+    };
+    CHECK(left(12 * 60, 8 * 60, 10) == 3, "mismo dia");
+    CHECK(left(8 * 60 + 5, 8 * 60, 10) == 0, "guardado antes del cambio de dia");
+    CHECK(left(8 * 60 + 5, 8 * 60, 5) == 3, "guardado justo en el cambio");
+    CHECK(left(2 * 60, 8 * 60, 180) == 3, "pasa la medianoche pero no el cambio");
+    CHECK(left(12 * 60, 8 * 60, 1440) == 0, "guardado ayer a la misma hora");
+    CHECK(left(12 * 60, 8 * 60, 5000) == 0, "guardado hace dias");
+    Controller c; c.restoreRelay(0, 3 * H, 1); CHECK(c.relayHours(0) == 0, "sin hora valida no recupera");
+  }
   printf(fails ? "RESULTADO: %d fallos\n" : "RESULTADO: OK\n", fails);
   return fails;
 }

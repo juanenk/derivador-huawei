@@ -63,6 +63,13 @@ void Controller::setClock(bool valid, int minuteOfDay) {
   minuteOfDay_ = minuteOfDay;
 }
 
+void Controller::restoreRelay(int i, uint32_t onMs, uint32_t minutesAgo) {
+  if (!clockValid_) return;
+  uint32_t sinceChange = (minuteOfDay_ - rl[i].fillEndMin + 1440) % 1440;
+  if (minutesAgo > sinceChange || onMs > 86400000u) return;
+  relayOnMsDay_[i] += onMs;
+}
+
 static bool inSpan(int t, int a, int b) {
   if (a == b) return true;
   if (a < b) return t >= a && t < b;

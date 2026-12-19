@@ -141,7 +141,8 @@ async function refresh() {
   $('local').classList.toggle('hide', !ipOk);
   $('localno').classList.toggle('hide', ipOk);
   if (ipOk) { $('local').href = `http://${d.ip}/`; $('local').title = `http://${d.ip}/ — solo desde la misma WiFi que KoerSolar`; }
-  $('fw').textContent = d.fw;
+  const up = d.uptime || 0;
+  $('fw').textContent = d.fw + (d.bootWhy ? ` · último arranque: ${d.bootWhy}, hace ${up < 3600 ? Math.round(up / 60) + ' min' : up < 172800 ? Math.round(up / 3600) + ' h' : Math.round(up / 86400) + ' días'}` : '');
   $('up').textContent = dur(d.uptime);
   $('temp').textContent = d.tempC !== undefined ? nf(d.tempC, 1) + ' °C' : '-';
   $('events').innerHTML = s.events.map(e => `<tr><td>${esc(e.text)}</td><td>${fmtTime(e.ts)}</td></tr>`).join('') || '<tr><td class="mut">Nada todavía</td><td></td></tr>';

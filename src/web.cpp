@@ -7,14 +7,61 @@ extern const char* gIpMode;
 #include "app.h"
 #include "web_page.h"
 
-static WebServer server(80);
+// El WebServer de Arduino atiende las conexiones de una en una y espera hasta 5 s a que cada una
+// diga algo. Los navegadores abren conexiones de reserva que no usan, y cada una lo dejaba parado
+// 5 s. Aquí esperan varias a la vez y solo se le pasa la que ya tiene una petición.
+class ParallelWebServer : public WebServer {
+ public:
+  using WebServer::WebServer;
+  void handleClient() override {
+    if (_currentStatus != HC_NONE) { WebServer::handleClient(); return; }
+    uint32_t now = millis();
+    for (Slot& s : slots_) {
+      if (s.used) continue;
+      WiFiClient c = _server.available();
+      if (!c) break;
+      s.client = c; s.since = now; s.used = true;
+    }
+    // Todas ocupadas y alguien más esperando: fuera la más antigua que siga callada
+    Slot* oldest = nullptr;
+    for (int n = 0; n < SLOTS; n++) {
+      Slot& s = slots_[(next_ + n) % SLOTS];
+      if (!s.used) continue;
+      if (s.client.available() > 0) {
+        next_ = (next_ + n + 1) % SLOTS;
+        _currentClient = s.client;
+        release(s);
+        _currentStatus = HC_WAIT_READ;
+        _statusChange = now;
+        WebServer::handleClient();
+        return;
+      }
+      if (!s.client.connected() || now - s.since > HTTP_MAX_DATA_WAIT) { release(s); continue; }
+      if (!oldest || now - s.since > now - oldest->since) oldest = &s;
+    }
+    bool full = true;
+    for (Slot& s : slots_) if (!s.used) full = false;
+    if (full && oldest && now - oldest->since > 300 && _server.hasClient()) release(*oldest);
+  }
+
+ private:
+  static const int SLOTS = 5;
+  struct Slot { WiFiClient client; uint32_t since = 0; bool used = false; };
+  static void release(Slot& s) { s.client = WiFiClient(); s.used = false; }
+  Slot slots_[SLOTS];
+  int next_ = 0;
+};
+
+static ParallelWebServer server(80);
 static HTTPUpdateServer updater;
 static bool rebootPending = false;
 static uint32_t rebootAt = 0;
+static const char* rebootWhy = "";
 
 void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o) {
   o["fw"] = FW_VERSION;
   o["uptime"] = millis() / 1000;
+  o["bootWhy"] = gBootWhy;
   o["ip"] = WiFi.localIP().toString();
   o["rssi"] = WiFi.RSSI();
   o["ipMode"] = gIpMode;
@@ -129,7 +176,7 @@ static void handlePostConfig() {
   r["saved"] = saved;
   r["reboot"] = needReboot;
   sendJson(r);
-  if (needReboot) { rebootPending = true; rebootAt = millis() + 1500; }
+  if (needReboot) { rebootPending = true; rebootAt = millis() + 1500; rebootWhy = "cambio de ajustes"; }
 }
 
 static void handleManual() {
@@ -181,6 +228,7 @@ static void handleReboot() {
   sendJson(r);
   rebootPending = true;
   rebootAt = millis() + 1000;
+  rebootWhy = "pedido desde la web";
 }
 
 void webBegin() {
@@ -203,5 +251,8 @@ void webBegin() {
 
 void webLoop() {
   server.handleClient();
-  if (rebootPending && (int32_t)(millis() - rebootAt) >= 0) ESP.restart();
+  if (rebootPending && (int32_t)(millis() - rebootAt) >= 0) {
+    restartBecause(rebootWhy);
+    ESP.restart();
+  }
 }

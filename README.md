@@ -154,7 +154,7 @@ Cómo decide encender:
 La pantalla muestra en cada relé `SOL` (encendido con excedente), `MIN` (completando horas
 mínimas) o `MAN` (prueba manual). La web muestra además las horas que lleva hoy.
 
-Las horas del día se cuentan desde el último arranque de KoerSolar: si se reinicia, vuelven a 0.
+Las horas del día se conservan si KoerSolar se reinicia; con un corte de luz se pierden 5 min como mucho.
 
 **Aire acondicionado:** cortarle la alimentación con un relé no es buena idea; muchos equipos
 no vuelven a arrancar solos. Úsalo solo si tu equipo tiene entrada de marcha/paro o lo admite
@@ -289,7 +289,7 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
   señal y, si baja de -75 dBm, busca otro mejor cada 10 min. Sin WiFi
   no hay datos, así que las salidas se apagan a los 15 s.
 - **IP fija en otra red**: si el router configurado no responde (por ejemplo, al llevarlo a
-  otro sitio), pasa solo a IP automática hasta el siguiente reinicio, sin borrar la IP fija
+  otro sitio), pasa solo a IP automática hasta que ese router conteste, sin borrar la IP fija
   guardada, y la pantalla muestra la nueva dirección. Al volver a casa recupera la IP fija.
 
 ---
@@ -350,7 +350,8 @@ g++ -std=c++17 -Istubs -I../src test_huawei.cpp ../src/huawei.cpp -o th && ./th
 
 - Al arrancar, todas las salidas quedan apagadas antes de conectar a nada.
 - Sin datos del inversor durante 15 s, todo se apaga.
-- Watchdog: si la tarea de control se cuelga 30 s, el ESP32 se reinicia.
+- Watchdog: si la tarea de control se cuelga 30 s, el ESP32 se reinicia. También si la web o una
+  actualización se quedan atascadas 90 s. El motivo del último arranque sale en las dos webs.
 - La sonda de temperatura, si está activada y falla, también provoca el corte.
 - Durante una actualización de firmware (por WiFi o desde `/update`), todo queda apagado.
 - El modo manual dura como máximo 10 minutos.
