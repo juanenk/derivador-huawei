@@ -52,6 +52,8 @@ extern char gBootWhy[48];
 // remote.cpp
 void remoteBegin();
 void remoteStatusJson(JsonObject o);
+// Tras cada lectura buena: para poder mandar luego los minutos sin conexión. ph: compra por fase o nullptr
+void remoteSample(float grid, float inv, float div, float pv, const float* ph);
 // true si la web remota ha contestado (aunque sea con un error) en los últimos maxMs
 bool remoteReachable(uint32_t maxMs);
 // main.cpp: nodo WiFi al que está conectado y los demás de la misma red que se ven

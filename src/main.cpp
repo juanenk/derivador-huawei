@@ -291,6 +291,11 @@ static void controlTask(void*) {
       }
       dayRestored = restored;
     }
+    if (hd.ok) {
+      float ph[3];
+      for (int k = 0; k < 3; k++) ph[k] = (c.invertGridSign ? 1.0f : -1.0f) * hd.phaseW[k];
+      remoteSample(m.gridImportW, hd.activeW, w, hd.pvInputW, hd.phasesOk ? ph : nullptr);
+    }
     if (now - lastPersist > 5UL * 60UL * 1000UL) { daySave(); lastPersist = now; }
     mqttPublishStatus();
 

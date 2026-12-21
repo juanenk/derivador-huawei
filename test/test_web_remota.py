@@ -118,6 +118,25 @@ req(dev, '/api.php', d, {'X-Token': token})
 s = json.loads(req(admin, '/api.php?a=status')[1])
 check(sum('reiniciado: prueba' in e['text'] for e in s['events']) == 1 and s['d']['uptime'] == 8, 'un reinicio de verdad se sigue anotando')
 
+# Minutos sin conexión que la placa manda después
+now_min = int(time.time()) // 60
+d = sample(100, 0, 0, enabled=False); d['uptime'] = 20
+late = [[now_min - k, 1000, 6000, 0, 6100, 600, -100, 500] for k in range(30, 10, -1)]
+d['backlog'] = late + [['x', 1], [now_min - 5, 1, 'a', 0, 0], [now_min - 3000, 1, 1, 1, 1]]
+r = json.loads(req(dev, '/api.php', d, {'X-Token': token})[1])
+check(r['ok'] and r.get('saved') == now_min - 5, 'confirma los minutos atrasados')
+def minutes():
+    days = {time.strftime('%Y-%m-%d', time.localtime((now_min - k) * 60)) for k in (0, 40)}
+    return sum(len(json.loads(req(admin, '/api.php?a=day&d=' + x)[1])['points']) for x in days)
+n1 = minutes()
+d['uptime'] = 30
+r = json.loads(req(dev, '/api.php', d, {'X-Token': token})[1])
+check(minutes() == n1 and n1 >= 21, f'rellena los que faltan y no los repite ({n1})')
+s = json.loads(req(admin, '/api.php?a=status')[1])
+check(sum('recuperado 20 minutos' in e['text'] for e in s['events']) == 1, 'anota una vez los minutos recuperados')
+d.pop('backlog'); d['uptime'] = 40
+check('saved' not in json.loads(req(dev, '/api.php', d, {'X-Token': token})[1]), 'sin atrasos no confirma nada')
+
 # 5. Clave nueva
 st, body = req(admin, '/api.php?a=token', {}, {'X-CSRF': csrf})
 new = json.loads(body).get('token', '')

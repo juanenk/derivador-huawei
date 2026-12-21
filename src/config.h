@@ -4,7 +4,7 @@
 #include <ArduinoJson.h>
 #include "controller.h"
 
-#define FW_VERSION "1.5.4"
+#define FW_VERSION "1.5.5"
 #define PRODUCT_NAME "KoerSolar"
 
 // ---- Pines (Heltec WiFi Kit 32 / MakerHawk, compatibles con ESP32 DevKit) ----

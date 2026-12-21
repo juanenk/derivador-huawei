@@ -5,16 +5,24 @@
 // X-Token. La respuesta puede traer una orden: {"cmd":{"id":7,"enabled":false}}. La orden se
 // aplica una vez y se confirma en el siguiente envío ("ack":7).
 // Las conexiones salen de KoerSolar: no hace falta abrir puertos en el router.
+// Los minutos en que no llegó ningún envío se guardan (backlog.h) y se mandan en "backlog" al volver
+// la conexión; la web confirma el último que tiene con "saved".
 // Va en su propia tarea para que el TLS (1-2 s) no frene la web ni la pantalla.
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <mbedtls/base64.h>
+#include <time.h>
 #include "app.h"
+#include "backlog.h"
 #include "display.h"
 #include "root_certs.h"
 
 static const uint32_t INTERVAL_MS = 10000;
+static const int BACKLOG_PER_SEND = 20;
+RTC_NOINIT_ATTR static Backlog::Store backlogStore;
+static Backlog backlog;                 // protegido por gLock
+static bool backlogReady = false;       // protegido por gLock
 static uint32_t lastOkMs = 0;           // protegido por gLock
 static uint32_t lastReachMs = 0;        // protegido por gLock: última respuesta, buena o mala
 static bool everReached = false;
@@ -26,6 +34,25 @@ static void setResult(bool ok, const char* err) {
   Lock l;
   if (ok) { lastOkMs = millis(); sentOk++; lastErr[0] = 0; }
   else { sentErr++; strlcpy(lastErr, err, sizeof(lastErr)); }
+}
+
+void remoteSample(float grid, float inv, float div, float pv, const float* ph) {
+  Lock l;
+  if (backlogReady && gCfg.remoteEnabled) backlog.add((uint32_t)time(nullptr), grid, inv, div, pv, ph);
+}
+
+// [[minuto, red, inversor, derivada, FV, fase1, fase2, fase3], ...]; sin fases si no se conocen
+static void backlogToJson(JsonObject o) {
+  Lock l;
+  int n = backlog.count();
+  if (!n) return;
+  JsonArray a = o["backlog"].to<JsonArray>();
+  for (int i = 0; i < n && i < BACKLOG_PER_SEND; i++) {
+    const Backlog::Rec& r = backlog.at(i);
+    JsonArray e = a.add<JsonArray>();
+    e.add(r.min);
+    for (int k = 0; k < Backlog::NV && r.v[k] != Backlog::NO_PHASE; k++) e.add(r.v[k] * 2);
+  }
 }
 
 static void sendOnce(const char* url, const char* token) {
@@ -43,6 +70,7 @@ static void sendOnce(const char* url, const char* token) {
   statusToJson(s, c, o);
   o["name"] = c.hostname;
   o["ack"] = ackCmd;
+  backlogToJson(o);
   size_t n = display::screenPbm(pbm);
   size_t olen = 0;
   if (n && mbedtls_base64_encode(b64, sizeof(b64) - 1, &olen, pbm + 11, n - 11) == 0) {
@@ -69,6 +97,7 @@ static void sendOnce(const char* url, const char* token) {
   if (!begun) { setResult(false, "Direccion no valida"); return; }
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Token", token);
+  uint32_t sentFrom = (uint32_t)time(nullptr);
   int code = http.POST(body);
   String resp = code == 200 ? http.getString() : String();
   http.end();
@@ -89,6 +118,11 @@ static void sendOnce(const char* url, const char* token) {
   JsonDocument r;
   if (deserializeJson(r, resp) || !(r["ok"] | false)) { setResult(false, "Respuesta no valida"); return; }
   setResult(true, "");
+  {
+    Lock l;
+    backlog.sent(sentFrom, (uint32_t)time(nullptr));
+    if (r["saved"].is<uint32_t>()) backlog.dropUpTo(r["saved"].as<uint32_t>());
+  }
 
   JsonVariantConst cmd = r["cmd"];
   uint32_t id = cmd["id"] | 0u;
@@ -124,7 +158,10 @@ static void task(void*) {
   }
 }
 
-void remoteBegin() { xTaskCreatePinnedToCore(task, "remota", 12288, nullptr, 1, nullptr, 0); }
+void remoteBegin() {
+  { Lock l; backlog.begin(&backlogStore); backlogReady = true; }
+  xTaskCreatePinnedToCore(task, "remota", 12288, nullptr, 1, nullptr, 0);
+}
 
 bool remoteReachable(uint32_t maxMs) {
   Lock l;
@@ -136,6 +173,7 @@ void remoteStatusJson(JsonObject o) {
   o["enabled"] = gCfg.remoteEnabled;
   o["ok"] = sentOk;
   o["errors"] = sentErr;
+  o["pendingMin"] = backlogReady ? backlog.count() : 0;   // minutos guardados sin enviar
   if (lastOkMs) o["lastOkS"] = (millis() - lastOkMs) / 1000;
   o["error"] = lastErr;
 }
