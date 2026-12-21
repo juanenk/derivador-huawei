@@ -106,6 +106,40 @@ function rebuild_hour(PDO $pdo, int $h, int $now): void {
         ->execute([$h, $e['imp'], $e['exp'], $e['inv'], $e['div']]);
 }
 
+// Minutos que la placa no pudo enviar en su momento: [[epoch/60, red, inversor, derivada, FV, f1, f2, f3], ...]
+// Solo rellena los que faltan. Devuelve [último minuto recibido o null, cuántos se han rellenado].
+function save_backlog(PDO $pdo, mixed $list, int $now): array {
+    if (!is_array($list) || !$list) return [null, 0];
+    $ins = $pdo->prepare('INSERT OR IGNORE INTO minute (ts, n, grid, inv, div, pv, nph, ph1, ph2, ph3) VALUES (?,1,?,?,?,?,?,?,?,?)');
+    $saved = null; $filled = 0; $hours = [];
+    foreach (array_slice($list, 0, 60) as $r) {
+        if (!is_array($r) || !is_int($r[0] ?? null)) continue;
+        $saved = max($saved ?? 0, $r[0]);
+        $v = array_slice($r, 1);
+        if (!in_array(count($v), [4, 7], true) || array_filter($v, fn($x) => !is_int($x) && !is_float($x))) continue;
+        $ts = $r[0] * 60;
+        if ($ts < $now - 86400 || $ts > $now - 30) continue;
+        $ph = count($v) === 7 ? array_slice($v, 4) : null;
+        $ins->execute([$ts, $v[0], $v[1], $v[2], $v[3], $ph ? 1 : 0, $ph[0] ?? 0, $ph[1] ?? 0, $ph[2] ?? 0]);
+        if (!$ins->rowCount()) continue;
+        $filled++;
+        $h = hour_start($ts);
+        $hours[$h] = $hours[hour_start($h - 1)] = true;   // la anterior: cambia la duración de su último minuto
+        // Lo comprado por fases: solo el tiempo que esa hora aún no tiene contado
+        $q = $pdo->prepare('SELECT secs FROM hourly WHERE ts = ?');
+        $q->execute([$h]);
+        $dt = min(60, min(3600, $now - $h) - (float)$q->fetchColumn());
+        if ($dt <= 0) continue;
+        $phimp = 0.0;
+        foreach ($ph ?? [] as $w) $phimp += max(0.0, (float)$w);
+        $pdo->prepare('INSERT INTO hourly (ts, phimp, phsecs, secs) VALUES (?,?,?,?)
+            ON CONFLICT(ts) DO UPDATE SET phimp = phimp + excluded.phimp, phsecs = phsecs + excluded.phsecs, secs = secs + excluded.secs')
+            ->execute([$h, $phimp * $dt / 3600, $ph ? $dt : 0, $dt]);
+    }
+    foreach (array_keys($hours) as $h) rebuild_hour($pdo, $h, $now);
+    return [$saved, $filled];
+}
+
 // v1: recalcula las horas guardadas con el método anterior, que contaba como cero las lecturas
 // fallidas y sumaba cada pico de segundos. Copia de lo que había en hourly_v0.
 function migrate(PDO $pdo): void {

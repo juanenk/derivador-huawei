@@ -102,6 +102,8 @@ function ingest(array $s): never {
                 (float)($d['divertedW'] ?? 0), (float)($d['pvInputW'] ?? 0), $ph ? 1 : 0,
                 $ph[0] ?? 0, $ph[1] ?? 0, $ph[2] ?? 0]);
     }
+    [$saved, $filled] = save_backlog($pdo, $d['backlog'] ?? null, $now);
+    if ($filled >= 2) add_event("KoerSolar ha recuperado $filled minutos que no se habían podido enviar", $now);
     $h = hour_start($now);
     if ($prev && hour_start((int)$prev['ts']) !== $h) rebuild_hour($pdo, hour_start((int)$prev['ts']), $now);
     rebuild_hour($pdo, $h, $now);
@@ -127,7 +129,8 @@ function ingest(array $s): never {
 
     if ($now % 3600 < 15) prune($pdo, $now);
 
-    json_out(['ok' => true, 'cmd' => $c ? ['id' => (int)$c['id'], 'enabled' => (bool)$c['enabled']] : null]);
+    json_out(['ok' => true, 'cmd' => $c ? ['id' => (int)$c['id'], 'enabled' => (bool)$c['enabled']] : null]
+        + ($saved !== null ? ['saved' => $saved] : []));
 }
 
 function prune(PDO $pdo, int $now): void {
