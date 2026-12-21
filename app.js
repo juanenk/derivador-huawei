@@ -178,7 +178,7 @@ async function loadSpark() {
   for (let t = Math.ceil(za / 3600) * 3600; t <= zb; t += 3600) svgEl('text', {x: X(t), y: h - 2, 'text-anchor': 'middle'}, svg).textContent = (t / 3600 % 24) + 'h';
   [[2, '--c-inv'], [3, '--c-div'], [1, '--c-grid']].forEach(([i, c]) => {
     let d = '', prev = -1e9;
-    pts.forEach(p => { d += (p[0] - prev > 180 ? 'M' : 'L') + X(p[0]).toFixed(1) + ',' + Y(p[i] / 1000).toFixed(1); prev = p[0]; });
+    pts.forEach(p => { d += (p[0] - prev >= 180 ? 'M' : 'L') + X(p[0]).toFixed(1) + ',' + Y(p[i] / 1000).toFixed(1); prev = p[0]; });
     svgEl('path', {d, fill: 'none', stroke: `var(${c})`, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
   });
   if (!pts.length) svgEl('text', {x: w / 2, y: h / 2, 'text-anchor': 'middle'}, svg).textContent = 'Sin datos en las últimas 3 h';
@@ -268,14 +268,22 @@ document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
 })();
 
 // Agrupa los puntos de un minuto [s, red, inversor, resistencias, ...] en tramos de `step` segundos
+// Tramos seguidos: si faltan 2 minutos o más, la línea se corta
+function runs(points) {
+  const out = []; let prev = -1e9;
+  points.forEach(p => { if (p[0] - prev >= 180) out.push([]); out[out.length - 1].push(p); prev = p[0]; });
+  return out;
+}
+
 function binDay(points, step) {
   const m = new Map();
   for (const p of points) {
     const t = Math.floor(p[0] / step) * step; let o = m.get(t);
-    if (!o) m.set(t, o = {t, n: 0, grid: 0, inv: 0, div: 0});
-    o.n++; o.grid += p[1]; o.inv += p[2]; o.div += p[3];
+    if (!o) m.set(t, o = {t, n: 0, at: 0, grid: 0, inv: 0, div: 0});
+    o.n++; o.at += p[0] + 30; o.grid += p[1]; o.inv += p[2]; o.div += p[3];
   }
   return [...m.values()].map(o => {
+    o.at /= o.n;   // centro de los minutos con datos
     o.grid /= o.n; o.inv = Math.max(0, o.inv / o.n); o.div /= o.n;
     o.load = Math.max(0, o.inv + o.grid); o.self = Math.min(o.inv, o.load);
     return o;
@@ -304,8 +312,9 @@ function drawDay() {
   const w = el.clientWidth || 800, h = el.clientHeight || 300, pad = {l: narrow ? 34 : 44, r: 8, t: 22, b: 24};
   const svg = svgEl('svg', {viewBox: `0 0 ${w} ${h}`}, el);
   // Como Huawei: medias de 5 minutos; al ampliar a 4 h o menos, minuto a minuto
-  const bin = zb - za <= 4 * 3600 ? 60 : 300, bins = binDay(r.points, bin);
-  const pts = bins.filter(p => p.t >= za - bin && p.t <= zb), sel = pts.filter(p => p.t >= za && p.t < zb);
+  const bin = zb - za <= 4 * 3600 ? 60 : 300, segsAll = runs(r.points).map(q => binDay(q, bin)), bins = segsAll.flat();
+  const near = p => p.t >= za - bin && p.t <= zb, segs = segsAll.map(q => q.filter(near)).filter(q => q.length);
+  const sel = bins.filter(p => p.t >= za && p.t < zb);
   let ymax = 0.5; const ymin = 0;
   sel.forEach(p => { ymax = Math.max(ymax, p.load / 1000, p.inv / 1000, p.div / 1000); });
   const ys = niceMax(ymax / 5); ymax = Math.ceil(ymax / ys - 1e-9) * ys;   // ajustado: 11 kW -> 12,5 y no 20
@@ -324,17 +333,15 @@ function drawDay() {
   const series = [['load', '--c-grid', 'Consumo total', .28], ['inv', '--c-out', 'Salida de FV', 0], ['self', '--c-inv', 'Consumo fotovoltaico', .38]];
   if (hasDiv) series.push(['div', '--c-div', 'A las resistencias', .3]);
   series.forEach(([k, c, , op]) => {
-    // Tramos seguidos: un corte de más de 5 min deja hueco
-    const segs = []; let prev = -1e9;
-    pts.forEach(p => { if (p.t - prev > Math.max(360, bin * 1.5)) segs.push([]); segs[segs.length - 1].push(p); prev = p.t; });
-    const L = s => s.map((p, i) => (i ? 'L' : 'M') + X(p.t + bin / 2).toFixed(1) + ',' + Y(p[k] / 1000).toFixed(1)).join('');
+    // h0: un tramo de un solo punto se ve como un punto
+    const L = s => s.map((p, i) => (i ? 'L' : 'M') + X(p.at).toFixed(1) + ',' + Y(p[k] / 1000).toFixed(1)).join('') + (s.length > 1 ? '' : 'h0');
     if (op) {
       const g = svgEl('linearGradient', {id: 'dg-' + k, x1: 0, x2: 0, y1: 0, y2: 1}, defs);
       svgEl('stop', {offset: 0, 'stop-color': `var(${c})`, 'stop-opacity': op}, g);
       svgEl('stop', {offset: 1, 'stop-color': `var(${c})`, 'stop-opacity': .02}, g);
-      svgEl('path', {d: segs.map(s => L(s) + `L${X(s[s.length - 1].t + bin / 2).toFixed(1)},${Y(0)}L${X(s[0].t + bin / 2).toFixed(1)},${Y(0)}Z`).join(''), fill: `url(#dg-${k})`, 'clip-path': 'url(#dclip)'}, svg);
+      svgEl('path', {d: segs.map(s => L(s) + `L${X(s[s.length - 1].at).toFixed(1)},${Y(0)}L${X(s[0].at).toFixed(1)},${Y(0)}Z`).join(''), fill: `url(#dg-${k})`, 'clip-path': 'url(#dclip)'}, svg);
     }
-    svgEl('path', {d: segs.map(L).join(''), fill: 'none', stroke: `var(${c})`, 'stroke-width': k === 'inv' ? 2.6 : 1.7, 'stroke-linejoin': 'round', 'clip-path': 'url(#dclip)'}, svg);
+    svgEl('path', {d: segs.map(L).join(''), fill: 'none', stroke: `var(${c})`, 'stroke-width': k === 'inv' ? 2.6 : 1.7, 'stroke-linejoin': 'round', 'stroke-linecap': sel.length < 2 || segs.some(s => s.length < 2) ? 'round' : 'butt', 'clip-path': 'url(#dclip)'}, svg);
   });
   if (!sel.length) svgEl('text', {x: pad.l + pw / 2, y: h / 2, 'text-anchor': 'middle'}, svg).textContent = r.points.length ? 'Sin datos en este tramo' : 'Sin datos este día';
   legend($('dleg'), series.map(([, c, t]) => [t, c]));
@@ -364,7 +371,7 @@ function drawDay() {
   const show = ev => {
     const {t} = tAt(ev);
     if (!sel.length || t < za || t > zb) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); return; }
-    const mid = p => p.t + bin / 2;
+    const mid = p => p.at;
     let best = sel[0]; for (const p of sel) if (Math.abs(mid(p) - t) < Math.abs(mid(best) - t)) best = p;
     if (Math.abs(mid(best) - t) > 300) { tip.classList.add('hide'); cur.setAttribute('visibility', 'hidden'); return; }
     const x = X(mid(best)); cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.setAttribute('visibility', 'visible');
