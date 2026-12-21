@@ -7,6 +7,9 @@
 // Las conexiones salen de KoerSolar: no hace falta abrir puertos en el router.
 // Los minutos en que no llegó ningún envío se guardan (backlog.h) y se mandan en "backlog" al volver
 // la conexión; la web confirma el último que tiene con "saved".
+// La conexión se deja abierta entre envíos: abrirla (TLS) cuesta más que los propios datos y son
+// mensajes grandes, que con mala WiFi se pierden. El servidor la cierra a los 5 s sin uso, así que
+// entre envíos se le hace una petición mínima (HEAD) cada 4 s.
 // Va en su propia tarea para que el TLS (1-2 s) no frene la web ni la pantalla.
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -30,10 +33,83 @@ static uint32_t sentOk = 0, sentErr = 0;
 static char lastErr[64] = "";           // protegido por gLock
 static uint32_t ackCmd = 0;             // solo la tarea
 
+// Últimos fallos, para poder mirarlos después
+struct Fail { uint32_t ts; uint16_t ms; int8_t rssi; bool reused; char err[32]; };
+static const int NFAILS = 10;
+static Fail fails[NFAILS];              // protegido por gLock
+static uint32_t nFails = 0;
+static uint32_t opens = 0, pingErr = 0; // protegido por gLock
+static uint32_t reqStart = 0;           // solo la tarea
+static bool reqReused = false;
+
+// Conexión con la web, solo de la tarea. http va el último: se destruye antes que sus clientes
+struct Conn {
+  WiFiClientSecure sec;
+  WiFiClient plain;
+  HTTPClient http;
+};
+static Conn* conn = nullptr;
+static char connUrl[sizeof(gCfg.remoteUrl)] = "";
+static uint32_t lastTalk = 0;           // última respuesta por esta conexión
+static const uint32_t KEEP_MS = 3800;   // cada cuánto se le habla
+static const uint32_t STALE_MS = 4700;  // con más silencio, el servidor ya la habrá cerrado
+static const uint32_t MIN_HEAP = 80000, MIN_BLOCK = 30000;
+
+static void closeConn() { delete conn; conn = nullptr; }
+
+// Prepara una petición, por la conexión abierta si sigue sirviendo o por una nueva
+static bool beginReq(const char* base, const String& url, uint16_t timeoutMs) {
+  if (conn && (strcmp(connUrl, base) != 0 || millis() - lastTalk > STALE_MS || !conn->http.connected())) closeConn();
+  reqReused = conn != nullptr;
+  if (!conn) {
+    conn = new Conn();
+    conn->sec.setCACert(ROOT_CERTS);
+    conn->http.setReuse(true);
+    conn->http.setConnectTimeout(8000);
+    strlcpy(connUrl, base, sizeof(connUrl));
+    Lock l;
+    opens++;
+  }
+  reqStart = millis();
+  bool https = url.startsWith("https://");
+  if (!conn->http.begin(https ? (WiFiClient&)conn->sec : conn->plain, url)) { closeConn(); return false; }
+  conn->http.setTimeout(timeoutMs);
+  return true;
+}
+
+// keep = la respuesta se leyó entera y la conexión puede seguir usándose
+static void endReq(bool keep) {
+  if (keep) conn->http.end();           // la cierra ella sola si el servidor lo ha pedido
+  if (!keep || !conn->http.connected() || ESP.getFreeHeap() < MIN_HEAP || ESP.getMaxAllocHeap() < MIN_BLOCK) closeConn();
+  else lastTalk = millis();
+}
+
+// Con la conexión ya abierta. Si se ha cerrado, la abrirá el siguiente envío
+static void keepAlive() {
+  if (millis() - lastTalk > STALE_MS || !conn->http.connected()) { closeConn(); return; }
+  String url(connUrl);
+  url = url.substring(0, url.lastIndexOf('/') + 1) + "app.css";
+  if (!conn->http.begin(url.startsWith("https://") ? (WiFiClient&)conn->sec : conn->plain, url)) { closeConn(); return; }
+  conn->http.setTimeout(3000);
+  int code = conn->http.sendRequest("HEAD");
+  if (code <= 0) { Lock l; pingErr++; }
+  endReq(code > 0);
+}
+
 static void setResult(bool ok, const char* err) {
   Lock l;
   if (ok) { lastOkMs = millis(); sentOk++; lastErr[0] = 0; }
-  else { sentErr++; strlcpy(lastErr, err, sizeof(lastErr)); }
+  else {
+    sentErr++;
+    strlcpy(lastErr, err, sizeof(lastErr));
+    Fail& f = fails[nFails++ % NFAILS];
+    uint32_t ms = millis() - reqStart;
+    f.ts = (uint32_t)time(nullptr);
+    f.ms = ms > 65535 ? 65535 : ms;
+    f.rssi = WiFi.RSSI();
+    f.reused = reqReused;
+    strlcpy(f.err, err, sizeof(f.err));
+  }
 }
 
 void remoteSample(float grid, float inv, float div, float pv, const float* ph) {
@@ -81,26 +157,15 @@ static void sendOnce(const char* url, const char* token) {
   serializeJson(doc, body);
   doc.clear();
 
-  bool https = strncmp(url, "https://", 8) == 0;
-  WiFiClientSecure sec;
-  WiFiClient plain;
-  HTTPClient http;
-  http.setConnectTimeout(8000);
-  http.setTimeout(10000);
-  bool begun;
-  if (https) {
-    sec.setCACert(ROOT_CERTS);
-    begun = http.begin(sec, url);
-  } else {
-    begun = http.begin(plain, url);
-  }
-  if (!begun) { setResult(false, "Direccion no valida"); return; }
+  if (!beginReq(url, url, 10000)) { setResult(false, "Direccion no valida"); return; }
+  HTTPClient& http = conn->http;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Token", token);
   uint32_t sentFrom = (uint32_t)time(nullptr);
   int code = http.POST(body);
   String resp = code == 200 ? http.getString() : String();
-  http.end();
+  endReq(code == 200);   // no usar http a partir de aquí
+  body = String();
 
   if (code > 0) {
     Lock l;
@@ -138,7 +203,12 @@ static void task(void*) {
   uint32_t next = millis() + 5000;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(250));
-    if ((int32_t)(millis() - next) < 0) continue;
+    // Sin red o actualizando el firmware no se usa: se cierra y se libera su memoria
+    if (conn && (WiFi.status() != WL_CONNECTED || appUpdating())) closeConn();
+    if ((int32_t)(millis() - next) < 0) {
+      if (conn && millis() - lastTalk >= KEEP_MS) keepAlive();
+      continue;
+    }
     next = millis() + INTERVAL_MS;
     char url[sizeof(gCfg.remoteUrl)], token[sizeof(gCfg.remoteToken)];
     bool en;
@@ -153,7 +223,7 @@ static void task(void*) {
     strlcpy(url, TEST_REMOTE_URL, sizeof(url));
     strlcpy(token, TEST_REMOTE_TOKEN, sizeof(token));
 #endif
-    if (!en || !url[0] || WiFi.status() != WL_CONNECTED) continue;
+    if (!en || !url[0] || WiFi.status() != WL_CONNECTED || appUpdating()) { closeConn(); continue; }
     sendOnce(url, token);
   }
 }
@@ -174,6 +244,18 @@ void remoteStatusJson(JsonObject o) {
   o["ok"] = sentOk;
   o["errors"] = sentErr;
   o["pendingMin"] = backlogReady ? backlog.count() : 0;   // minutos guardados sin enviar
+  o["opens"] = opens;           // veces que se ha abierto la conexión
+  o["pingErrors"] = pingErr;
+  JsonArray fl = o["fails"].to<JsonArray>();   // el más reciente primero
+  for (uint32_t i = 0; i < nFails && i < (uint32_t)NFAILS; i++) {
+    const Fail& f = fails[(nFails - 1 - i) % NFAILS];
+    JsonObject e = fl.add<JsonObject>();
+    e["ts"] = f.ts;
+    e["err"] = f.err;
+    e["ms"] = f.ms;
+    e["rssi"] = f.rssi;
+    e["reused"] = f.reused;
+  }
   if (lastOkMs) o["lastOkS"] = (millis() - lastOkMs) / 1000;
   o["error"] = lastErr;
 }

@@ -270,6 +270,7 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
   todo, con historial y gráficas, y se puede activar o desactivar el control. Funciona
   aunque el router no permita abrir puertos (Starlink). Si se corta la conexión, guarda la media
   de cada minuto (hasta 4 horas) y la envía al volver; con un corte de luz se pierde lo no enviado.
+  La conexión se mantiene abierta entre envíos. `GET /api/status` incluye los últimos fallos (`remote.fails`).
 - **API JSON**: `GET /api/status`, `GET/POST /api/config`, `POST /api/manual`,
   `POST /api/enable`, `POST /api/reboot`, `GET /api/screen`.
 - **MQTT** (opcional): publica el estado en `koersolar/state` y acepta `ON`/`OFF` en

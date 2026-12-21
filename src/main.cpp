@@ -125,6 +125,8 @@ static void onRestart() {
   daySave();
 }
 
+bool appUpdating() { Lock l; return updating; }
+
 static void blockOutputs() {
   Lock l;
   updating = true;

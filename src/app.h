@@ -46,6 +46,8 @@ void statusToJson(const AppStatus& s, const AppConfig& c, JsonObject o);
 
 // main.cpp: activar o desactivar el control (guarda la configuración)
 void appSetControlEnabled(bool on, const char* origin);
+// main.cpp: hay una actualización de firmware en marcha
+bool appUpdating();
 // Motivo del próximo reinicio; se guarda y sale en el estado tras arrancar ("bootWhy")
 void restartBecause(const char* why);
 extern char gBootWhy[48];
