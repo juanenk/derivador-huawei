@@ -53,12 +53,14 @@ function ingest(array $s): never {
     $dt = $prev ? $now - (int)$prev['ts'] : 0;
 
     // Si el tiempo encendida baja, o la placa se ha reiniciado, o es un envío que llega tarde,
-    // después de otro más nuevo. Con un reinicio la hora de arranque se mueve de verdad; con un
-    // retraso, solo unos segundos: ese envío se descarta para no pisar el estado más nuevo.
+    // después de otro más nuevo (a veces minutos tarde). En un reinicio, la placa arrancó después
+    // del último dato recibido; en un envío atrasado, mucho antes: ese se descarta para no pisar el
+    // estado más nuevo. Si lo último guardado tiene ya más de 2 min, se acepta siempre: así un
+    // envío de antes de un reinicio que llegue después no deja fuera los datos buenos.
     $rebooted = false;
     if ($p && is_numeric($p['uptime'] ?? null) && is_numeric($d['uptime'] ?? null) && $d['uptime'] < $p['uptime']) {
-        $shift = ($now - $d['uptime']) - ((int)$prev['ts'] - $p['uptime']);
-        if ($shift <= 90) {
+        $bootTs = $now - $d['uptime'];
+        if ($bootTs < (int)$prev['ts'] - 30 && $dt <= 120) {
             $pdo->commit();
             json_out(['ok' => true, 'cmd' => null]);
         }
