@@ -11,6 +11,7 @@
 #include <DallasTemperature.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
+#include <esp_wifi.h>
 #include <lwip/sockets.h>
 #include <time.h>
 #include "app.h"
@@ -389,6 +390,10 @@ void wifiStatusJson(JsonObject o) {
   String b = WiFi.BSSIDstr();
   if (b.length() == 17) o["wifiNode"] = b.substring(9);   // solo el final: basta para distinguirlos
   o["wifiCh"] = WiFi.channel();
+  wifi_ap_record_t ap;                  // lo negociado de verdad con el nodo
+  uint8_t proto = 0;
+  if (esp_wifi_get_protocol(WIFI_IF_STA, &proto) == ESP_OK && esp_wifi_sta_get_ap_info(&ap) == ESP_OK)
+    o["wifiMode"] = (proto & WIFI_PROTOCOL_11N) && ap.phy_11n ? "n" : "g";
   Lock l;
   if (nodeCount < 0) return;
   JsonArray a = o["wifiOthers"].to<JsonArray>();
@@ -499,7 +504,14 @@ static void stopAP() {
 }
 
 // Con `pin` se conecta al nodo bestBssid. Si no lo consigue, el reintento de los 30 s ya va sin él.
+// Modo sencillo (802.11b/g, sin las ráfagas agrupadas del n): más lento, pero sobra para esto. Con el
+// n se perdían a rachas los paquetes grandes, aun con buena señal. Si en este modo no conecta o no
+// pasan datos, se va probando uno y otro, y se queda el que funcione hasta el próximo reinicio.
+static bool wifiSimple = true;
+
 static void wifiConnect(bool pin = false) {
+  esp_err_t e = esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | (wifiSimple ? 0 : WIFI_PROTOCOL_11N));
+  if (e != ESP_OK) Serial.printf("No se pudo cambiar el modo WiFi: %d\n", e);
   IPAddress ip, gw, mask, dns;
   staticOk = false;
   staticChecks = 0;
@@ -558,6 +570,7 @@ static void wifiLoop() {
     if (roam || (WiFi.status() == WL_CONNECTED && a == NetWatch::Reconnect)) {
       Serial.println(roam ? "Cambio a un nodo con mas senal" : "Sin comunicacion: reconectando WiFi");
       scanning = false;
+      if (!roam) wifiSimple = !wifiSimple;
       WiFi.disconnect();
       wifiConnect(roam);
       return;
@@ -616,7 +629,8 @@ static void wifiLoop() {
   if (wifiLostSince == 0) { wifiLostSince = now; Serial.println("WiFi perdido"); }
   uint32_t lost = now - wifiLostSince;
   if (now - wifiLastTry > WIFI_RETRY_MS && (!apActive || WiFi.softAPgetStationNum() == 0)) {
-    Serial.println("Reintentando WiFi...");
+    wifiSimple = !wifiSimple;
+    Serial.printf("Reintentando WiFi (modo %s)...\n", wifiSimple ? "b/g" : "b/g/n");
     WiFi.disconnect();
     wifiConnect();
   }

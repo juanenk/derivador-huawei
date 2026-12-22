@@ -288,7 +288,8 @@ Los valores por defecto funcionan bien en simulación. Lo que más puede necesit
   reinicia (y después cada hora mientras siga igual). Vigila que lleguen datos de verdad, no solo
   que la WiFi diga «conectada». Si solo falla la web remota, reconecta a los 15 min y reinicia una
   vez a los 30 min, siempre con las cargas apagadas. Con una red mesh se conecta al nodo con más
-  señal y, si baja de -75 dBm, busca otro mejor cada 10 min. Sin WiFi
+  señal y, si baja de -75 dBm, busca otro mejor cada 10 min. Usa 802.11b/g, más estable que el n con
+  esta mesh; si así no conecta, prueba también con n. Sin WiFi
   no hay datos, así que las salidas se apagan a los 15 s.
 - **IP fija en otra red**: si el router configurado no responde (por ejemplo, al llevarlo a
   otro sitio), pasa solo a IP automática hasta que ese router conteste, sin borrar la IP fija
